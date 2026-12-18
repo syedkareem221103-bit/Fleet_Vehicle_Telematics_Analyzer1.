@@ -1,5 +1,9 @@
 import pandas as pd
 import numpy as np
+from sklearn.cluster import KMeans
+from sklearn.ensemble import IsolationForest
+
+from utils.preprocessing import haversine_km_vectorized
 
 
 # ---------------------------------------------------
@@ -508,4 +512,215 @@ def export_summary(df):
     return pd.DataFrame(
         report.items(),
         columns=["Metric", "Value"]
+    )
+
+
+# ---------------------------------------------------
+# RECURRING IDLING HOTSPOT CLUSTERING
+# ---------------------------------------------------
+
+def cluster_idling_hotspots(
+    df: pd.DataFrame,
+    fuel_cost_per_l: float = 95.0,
+    n_clusters: int = 8,
+) -> pd.DataFrame:
+    """
+    Cluster idling GPS events into top recurring hotspot zones using KMeans
+    and compute fuel + financial loss per hotspot.
+    """
+    idle_df = df[df["Is_Idling"] == True].dropna(
+        subset=["vehicle_gps_latitude", "vehicle_gps_longitude"]
+    ).copy()
+
+    if len(idle_df) == 0:
+        return pd.DataFrame(
+            columns=[
+                "Hotspot_Zone",
+                "Center_Lat",
+                "Center_Lon",
+                "Idling_Events",
+                "Idle_Minutes",
+                "Fuel_Wasted_L",
+                "Financial_Loss",
+            ]
+        )
+
+    k = min(n_clusters, len(idle_df))
+    if k >= 2:
+        coords = idle_df[["vehicle_gps_latitude", "vehicle_gps_longitude"]].to_numpy()
+        km = KMeans(n_clusters=k, n_init=10, random_state=42)
+        idle_df["Cluster_ID"] = km.fit_predict(coords)
+    else:
+        idle_df["Cluster_ID"] = 0
+
+    idle_mins_col = "Idle_Minutes" if "Idle_Minutes" in idle_df.columns else "Time_Delta_Hours"
+    grouped = (
+        idle_df.groupby("Cluster_ID")
+        .agg(
+            Center_Lat=("vehicle_gps_latitude", "mean"),
+            Center_Lon=("vehicle_gps_longitude", "mean"),
+            Idling_Events=("Is_Idling", "sum"),
+            Idle_Minutes=(idle_mins_col, "sum"),
+            Fuel_Wasted_L=("Fuel_Wasted", "sum"),
+        )
+        .reset_index()
+    )
+    if idle_mins_col == "Time_Delta_Hours":
+        grouped["Idle_Minutes"] = grouped["Idle_Minutes"] * 60.0
+
+    grouped["Hotspot_Zone"] = grouped["Cluster_ID"].apply(lambda c: f"ZONE-{int(c) + 1:02d}")
+    grouped["Financial_Loss"] = (grouped["Fuel_Wasted_L"] * float(fuel_cost_per_l)).round(2)
+    grouped["Center_Lat"] = grouped["Center_Lat"].round(4)
+    grouped["Center_Lon"] = grouped["Center_Lon"].round(4)
+    grouped["Idle_Minutes"] = grouped["Idle_Minutes"].round(1)
+    grouped["Fuel_Wasted_L"] = grouped["Fuel_Wasted_L"].round(2)
+
+    return (
+        grouped[
+            [
+                "Hotspot_Zone",
+                "Center_Lat",
+                "Center_Lon",
+                "Idling_Events",
+                "Idle_Minutes",
+                "Fuel_Wasted_L",
+                "Financial_Loss",
+            ]
+        ]
+        .sort_values("Fuel_Wasted_L", ascending=False)
+        .reset_index(drop=True)
+    )
+
+
+# ---------------------------------------------------
+# FUEL ANOMALY DETECTION (ISOLATION FOREST + Z-SCORE)
+# ---------------------------------------------------
+
+def detect_fuel_anomalies(
+    df: pd.DataFrame,
+    fuel_cost_per_l: float = 95.0,
+    contamination: float = 0.02,
+) -> pd.DataFrame:
+    """
+    Flag abnormal fuel spikes (potential fuel theft or engine faults) using
+    IsolationForest combined with fuel rate Z-score filtering.
+    """
+    if len(df) < 10:
+        return pd.DataFrame()
+
+    work = df.copy()
+    fuel_series = work["fuel_consumption_rate"].astype(float)
+    mean_fuel = float(fuel_series.mean())
+    std_fuel = float(fuel_series.std()) or 1.0
+    work["Fuel_ZScore"] = ((fuel_series - mean_fuel) / std_fuel).round(2)
+
+    features = work[["fuel_consumption_rate", "Speed_KMH", "Distance_KM"]].fillna(0.0)
+    iso = IsolationForest(contamination=contamination, random_state=42)
+    preds = iso.fit_predict(features)
+
+    # Focus on positive fuel spikes (anomalous high consumption)
+    is_spike = (preds == -1) & (work["Fuel_ZScore"] >= 1.5)
+    anomalies = work[is_spike].copy()
+    if anomalies.empty:
+        return pd.DataFrame()
+
+    anomalies["Excess_Fuel_L"] = (
+        anomalies["fuel_consumption_rate"] - mean_fuel
+    ).clip(lower=0.0).round(2)
+    anomalies["Est_Financial_Impact"] = (
+        anomalies["Excess_Fuel_L"] * float(fuel_cost_per_l)
+    ).round(2)
+    anomalies["Anomaly_Reason"] = np.where(
+        anomalies["Speed_KMH"] <= 5.0,
+        "Potential Fuel Theft / Stationary Spike",
+        "Engine Fault / Abnormal High-Burn Spike",
+    )
+
+    cols = [
+        "Vehicle_ID",
+        "timestamp",
+        "Speed_KMH",
+        "Distance_KM",
+        "fuel_consumption_rate",
+        "Fuel_ZScore",
+        "Excess_Fuel_L",
+        "Est_Financial_Impact",
+        "Anomaly_Reason",
+    ]
+    available_cols = [c for c in cols if c in anomalies.columns]
+    return (
+        anomalies[available_cols]
+        .sort_values("Fuel_ZScore", ascending=False)
+        .reset_index(drop=True)
+    )
+
+
+# ---------------------------------------------------
+# ROUTE DETOUR RATIO (ACTUAL / STRAIGHT-LINE)
+# ---------------------------------------------------
+
+def compute_route_detour_ratios(
+    df: pd.DataFrame,
+    fuel_cost_per_l: float = 95.0,
+) -> pd.DataFrame:
+    """
+    Compute per-vehicle Actual Distance vs Straight-Line Distance and
+    Detour Ratio (Actual / Straight-Line).
+    """
+    if df.empty:
+        return pd.DataFrame()
+
+    ordered = df.sort_values(["Vehicle_ID", "timestamp"])
+    grouped = ordered.groupby("Vehicle_ID")
+
+    summary = grouped.agg(
+        Actual_Distance_KM=("Distance_KM", "sum"),
+        Fuel_Used_L=("fuel_consumption_rate", "sum"),
+        First_Lat=("vehicle_gps_latitude", "first"),
+        First_Lon=("vehicle_gps_longitude", "first"),
+        Last_Lat=("vehicle_gps_latitude", "last"),
+        Last_Lon=("vehicle_gps_longitude", "last"),
+    ).reset_index()
+
+    summary["Straight_Line_KM"] = haversine_km_vectorized(
+        summary["First_Lat"].to_numpy(dtype=float),
+        summary["First_Lon"].to_numpy(dtype=float),
+        summary["Last_Lat"].to_numpy(dtype=float),
+        summary["Last_Lon"].to_numpy(dtype=float),
+    )
+
+    summary["Detour_Ratio"] = np.where(
+        summary["Straight_Line_KM"] > 1.0,
+        summary["Actual_Distance_KM"] / summary["Straight_Line_KM"],
+        1.0,
+    )
+    summary["Excess_Detour_KM"] = (
+        summary["Actual_Distance_KM"] - summary["Straight_Line_KM"]
+    ).clip(lower=0.0)
+
+    avg_burn_per_km = np.where(
+        summary["Actual_Distance_KM"] > 0,
+        summary["Fuel_Used_L"] / summary["Actual_Distance_KM"],
+        0.0,
+    )
+    summary["Detour_Fuel_Cost"] = (
+        summary["Excess_Detour_KM"] * avg_burn_per_km * float(fuel_cost_per_l)
+    ).round(2)
+
+    for col in ("Actual_Distance_KM", "Straight_Line_KM", "Detour_Ratio", "Excess_Detour_KM", "Fuel_Used_L"):
+        summary[col] = summary[col].round(2)
+
+    return (
+        summary[
+            [
+                "Vehicle_ID",
+                "Actual_Distance_KM",
+                "Straight_Line_KM",
+                "Detour_Ratio",
+                "Excess_Detour_KM",
+                "Detour_Fuel_Cost",
+            ]
+        ]
+        .sort_values("Detour_Ratio", ascending=False)
+        .reset_index(drop=True)
     )

@@ -41,7 +41,6 @@ def show_vehicle_map(df):
 # ---------------------------------------------------
 
 def show_idling_hotspots(df):
-def show_idling_hotspots(df):
 
     """
     Show locations where idling occurs.

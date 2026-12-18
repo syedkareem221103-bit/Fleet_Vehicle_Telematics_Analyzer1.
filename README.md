@@ -1,223 +1,135 @@
-# 🚛 Fleet Vehicle Telematics Analyzer
+# 🛸 Fleet Vehicle Telematics Analyzer // 3D Spatial Fleet Command OS
 
-### Transforming Raw GPS Data into Actionable Fleet Intelligence
+### Transforming Raw GPS Telemetry into a Role-Based 3D Spatial Fleet Management System
+
+---
 
 ## 📌 Project Overview
 
-**Fleet Vehicle Telematics Analyzer** is a Python and Streamlit-based analytics application designed to monitor and analyze fleet vehicle operations using GPS and telemetry data.
+**Fleet Vehicle Telematics Analyzer (3D Spatial Fleet Command OS)** is a Python, Streamlit, SQLite, Three.js, and PyDeck-powered fleet operations and telematics analytics platform.
 
-The system processes vehicle location, fuel consumption, driver behavior, and risk-related information to generate meaningful insights through interactive dashboards and visualizations.
+It combines:
+- **Role-Based Persistent Fleet Operations**: Authenticated **Owner Command Center** and **Driver Cockpit** backed by SQLite (`database/fleet.db`) and PBKDF2-SHA256 salted password hashing.
+- **3D Vehicle Digital Twins**: Interactive, auto-rotating & mouse-draggable Three.js WebGL truck models dynamically color-coded by live subsystem health (`Engine`, `Tires`, `Brakes`, `Battery`, `Chassis`).
+- **3D Spatial Geospatial Maps**: Dark-mode PyDeck `ColumnLayer` and `ArcLayer` visualizations for live fleet radar, dispatched corridors, and idling hotspots.
+- **High-Speed Telematics & Anomaly Intelligence**: Vectorized NumPy Haversine preprocessing (`< 0.5s` for 32,000+ rows), Custom CSV Schema Mapper, Fuel Financial Loss modeling, KMeans Idling Hotspot Clustering, IsolationForest Fuel Spike Detection, and Route Detour Ratio analytics.
 
-The main goal is to help fleet managers identify fuel wastage, detect excessive vehicle idling, evaluate driver performance, and understand route efficiency.
+---
 
-## 🎯 Project Objectives
-
-- Analyze vehicle GPS and telemetry data.
-- Monitor vehicle locations and movement.
-- Identify vehicle idling and unnecessary fuel consumption.
-- Analyze driver behavior and performance.
-- Evaluate vehicle route efficiency.
-- Visualize fleet performance through interactive dashboards.
-- Support better, data-driven fleet management decisions.
-
-## ✨ Key Features
-
-### 1. Fleet Overview
-- Overview of fleet operations.
-- Vehicle location visualization.
-- Fleet activity and telemetry insights.
-- Key operational performance indicators.
-
-### 2. Idling Analysis
-- Detects vehicles that remain idle based on configured speed and fuel thresholds.
-- Estimates fuel wasted during idling.
-- Identifies idling hotspots.
-- Displays vehicle-wise idling analysis and comparisons.
-
-### 3. Driver Scorecard
-- Analyzes driver behavior scores.
-- Evaluates vehicle and driver risk information.
-- Compares driver performance.
-- Provides performance rankings and insights.
-
-### 4. Route Efficiency
-- Analyzes GPS-based vehicle movement.
-- Calculates distance using geographical coordinates.
-- Examines vehicle speed and route performance.
-- Helps identify potentially inefficient routes.
-
-### 5. Interactive Dashboard
-- Interactive charts and graphs.
-- GPS-based map visualizations.
-- Vehicle selection and analysis.
-- Data-driven operational insights.
-
-## 🛠️ Technology Stack
-
-| Technology | Purpose |
-|---|---|
-| Python | Core programming language |
-| Pandas | Data processing and manipulation |
-| NumPy | Numerical calculations |
-| GeoPy | Geographical distance calculations |
-| Streamlit | Interactive web application |
-| Plotly | Interactive charts and visualizations |
-| OpenStreetMap | Map visualization |
-| GitHub | Version control and project hosting |
-| Streamlit Cloud | Application deployment |
-
-## 📂 Project Structure
+## 🏗️ System Architecture
 
 ```text
-Fleet-Vehicle-Telematics-Analyzer/
+Fleet_Vehicle_Telematics_Analyzer/
 │
-├── app.py
+├── app.py                               # 3D Spatial Landing, Auth Portal & Role Router
+├── requirements.txt
+├── README.md
 │
-├── data/
-│   └── dynamic_supply_chain_logistics_dataset.csv
+├── database/
+│   ├── db_manager.py                    # SQLite schema, PBKDF2 auth & auto-seeding
+│   └── fleet.db                         # Auto-generated persistent SQLite database
 │
 ├── pages/
-│   ├── 1_Fleet_Overview.py
-│   ├── 2_Idling_Analysis.py
-│   ├── 3_Driver_Scorecard.py
-│   └── 4_Route_Efficiency.py
+│   ├── 1_Owner_Dashboard.py             # Owner Command Center (Radar, Health, Approvals, Dispatch)
+│   ├── 2_Driver_Dashboard.py            # Driver Cockpit (Readiness Shield, 3D Twin, Issue Reporter)
+│   ├── 3_Idling_Analysis.py             # Stop Duration Tiers, Hotspot Clusters & Financial Loss
+│   ├── 4_Driver_Scorecard.py            # Safety, Eco-Driving & Fuel Spend Leaderboard
+│   ├── 5_Route_Efficiency.py            # Route Detour Ratio (Actual / Straight-Line) & Efficiency
+│   └── 6_Fleet_Overview.py              # Historical Observatory & IsolationForest Fuel Anomalies
 │
 ├── utils/
-│   ├── maps.py
-│   ├── preprocessing.py
-│   └── analytics.py
+│   ├── auth.py                          # Session state, demo logins & role guards
+│   ├── ui_3d.py                         # Cyber-Holographic 3D CSS & PyDeck 3D maps
+│   ├── twin_3d.py                       # Three.js WebGL 3D Vehicle Digital Twin component
+│   ├── routing.py                       # Dijkstra NH-corridor & Geodesic shortest-path engine
+│   ├── preprocessing.py                 # Vectorized NumPy Haversine + Custom CSV Schema Mapper
+│   ├── analytics.py                     # KMeans hotspot clustering, IsolationForest & Detour math
+│   └── maps.py                          # Legacy Plotly/Streamlit map helpers
 │
-├── requirements.txt
-│
-└── README.md
+└── data/
+    └── dynamic_supply_chain_logistics_dataset.csv
 ```
-
-## 📊 Dataset Information
-
-**Dataset Name:** Dynamic Supply Chain Logistics Dataset
-
-**Source:** Kaggle
-
-The project uses logistics and vehicle telemetry information, including relevant fields such as:
-
-- Timestamp
-- Vehicle GPS Latitude
-- Vehicle GPS Longitude
-- Fuel Consumption Rate
-- Driver Behavior Score
-- Risk Score
-
-Vehicle identifiers and additional analytical fields may be generated or calculated during preprocessing when required.
-
-**Data Processing Workflow:**
 
 ```text
-Raw Dataset
-     ↓
-Data Cleaning
-     ↓
-Data Preprocessing
-     ↓
-GPS Distance Calculation
-     ↓
-Speed Calculation
-     ↓
-Idling Detection
-     ↓
-Fuel Consumption Analysis
-     ↓
-Driver Performance Analysis
-     ↓
-Interactive Dashboard
+[Sign In / Driver Sign Up] ──▶ SQLite (users, vehicles, trips, maintenance_alerts)
+          │
+          ├──▶ Owner Role ──▶ 1_Owner_Dashboard.py
+          │                    ├── Live 3D Fleet Radar (PyDeck)
+          │                    ├── 3D Vehicle Health Manager & Alert Resolution
+          │                    ├── Driver Verification & Vehicle Assignment
+          │                    └── Dijkstra Shortest-Path Trip Dispatcher
+          │
+          └──▶ Driver Role ─▶ 2_Driver_Dashboard.py
+                               ├── Pre-Trip Readiness Shield (READY TO GO / HOLD)
+                               ├── 3D Vehicle Digital Twin & Maintenance Issue Reporter
+                               ├── License Expiry Countdown & Telemetry KPIs
+                               └── 3D Shortest-Path Navigation Arc
 ```
 
-## ⚙️ Installation and Setup
+---
 
-Follow these steps to run the project locally.
+## 🔑 Demo Credentials (Auto-Seeded on First Run)
 
-### Step 1: Clone the Repository
+One-click demo buttons are also built directly into the Sign In portal on `app.py`.
 
-```bash
-git clone https://github.com/YOUR-USERNAME/Fleet-Vehicle-Telematics-Analyzer.git
-```
+| Role | Email / Username | Password | Status / Notes |
+|---|---|---|---|
+| **Owner** | `owner@fleetos.in` / `owner_command` | `owner123` | Full Owner Command Center access |
+| **Driver (Approved)** | `arjun@fleetos.in` / `arjun_rao` | `driver123` | Assigned `KA-09-AB-1234` + Active Trip (`READY TO GO`) |
+| **Driver (Pending)** | `priya@fleetos.in` / `priya_nair` | `driver123` | Pending Owner approval (`NOT READY / HOLD`) |
 
-### Step 2: Navigate to the Project Folder
+---
 
-```bash
-cd Fleet-Vehicle-Telematics-Analyzer
-```
+## ⚙️ Installation & Run Commands
 
-### Step 3: Create a Virtual Environment (Optional)
-
-```bash
-python -m venv venv
-```
-
-Activate it:
-
-**Windows:**
-```bash
-venv\Scripts\activate
-```
+### 1. Create & Activate Virtual Environment (Optional)
 
 **macOS / Linux:**
 ```bash
+python3 -m venv venv
 source venv/bin/activate
 ```
 
-### Step 4: Install Dependencies
+**Windows:**
+```powershell
+python -m venv venv
+venv\Scripts\activate
+```
+
+### 2. Install Dependencies
 
 ```bash
 pip install -r requirements.txt
 ```
 
-### Step 5: Add the Dataset
-
-Download the Dynamic Supply Chain Logistics Dataset from Kaggle and place the required CSV file inside the `data` folder.
-
-Expected file path:
-
-```text
-data/dynamic_supply_chain_logistics_dataset.csv
-```
-
-### Step 6: Run the Application
+### 3. Run the Application
 
 ```bash
-streamlit run app.py
+./venv/bin/python -m streamlit run app.py
 ```
+*(Or simply `streamlit run app.py` if your virtual environment is active.)*
 
-The application will open in your browser.
+The app will open in your browser at `http://localhost:8501`.
 
-## 📈 Expected Results
+---
 
-The system provides:
+## 🛠️ Technology Stack
 
-- Interactive fleet monitoring.
-- Vehicle GPS location visualization.
-- Automatic idling identification based on configured thresholds.
-- Fuel wastage analysis.
-- Driver performance comparisons.
-- Vehicle risk analysis.
-- Route efficiency insights.
-- Visual reports to support fleet management.
+| Technology | Purpose |
+|---|---|
+| **Python & Streamlit** | Multi-page role-based web application |
+| **SQLite3 & PBKDF2-SHA256** | Persistent database (`users`, `vehicles`, `trips`, `maintenance_alerts`) & auth |
+| **Three.js (WebGL)** | Interactive 3D holographic Vehicle Digital Twin |
+| **PyDeck** | Dark-mode 3D geospatial `ArcLayer` and `ColumnLayer` maps |
+| **NumPy & Pandas** | Vectorized Haversine distance & high-speed telemetry processing |
+| **Scikit-Learn** | `KMeans` idling hotspot clustering & `IsolationForest` fuel spike anomalies |
+| **Plotly** | Interactive cyber-themed charts & radar scorecards |
 
-## 🚀 Future Enhancements
-
-The project can be extended with:
-
-- Real-time GPS tracking using IoT devices.
-- Machine learning-based driver behavior prediction.
-- Predictive vehicle maintenance.
-- Real-time fuel consumption monitoring.
-- Advanced route optimization.
-- Mobile application integration.
-- Automated alerts for unusual vehicle activity.
-- Accident and anomaly detection.
+---
 
 ## 👨‍💻 Project Team
 
-**Project Title:** Fleet Vehicle Telematics Analyzer
+**Project Title:** Fleet Vehicle Telematics Analyzer (3D Spatial Fleet Command OS)
 
 **Team Members:**
 1. Kareem Sab
@@ -225,26 +137,7 @@ The project can be extended with:
 3. Naveeka Lohith
 4. Prajwal A S
 
-**Project Guide:** Sri Sateesha Ambesange
-
-**Department:** Computer Science
-
-**Institution:** Vidya Vikas Institute of Engineering and Technology, Mysore
-
+**Project Guide:** Sri Sateesha Ambesange  
+**Department:** Computer Science  
+**Institution:** Vidya Vikas Institute of Engineering and Technology, Mysore  
 **Academic Year:** 2025–2026
-
-## 🎓 Project Domain
-
-**Smart Transportation & Fleet Analytics**
-
-## 📝 Conclusion
-
-Fleet Vehicle Telematics Analyzer transforms raw vehicle telemetry data into meaningful operational insights through data processing, geographical analysis, and interactive visualizations.
-
-By analyzing GPS movement, fuel consumption, idling behavior, driver performance, and route efficiency, the application supports more efficient and informed fleet management.
-
----
-
-⭐ **If you find this project useful, consider giving this repository a star!**
-
-**Developed as an academic project – 2025–2026.**
