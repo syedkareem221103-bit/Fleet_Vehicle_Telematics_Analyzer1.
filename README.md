@@ -137,7 +137,7 @@ The app will open in your browser at `http://localhost:8501`.
 3. Naveeka Lohith
 4. Prajwal A S
 
-**Project Guide:** Sri Sateesha Ambesange  
+**Project Guide:** Dr Somashekhar BM  
 **Department:** Computer Science  
 **Institution:** Vidya Vikas Institute of Engineering and Technology, Mysore  
 **Academic Year:** 2025–2026
