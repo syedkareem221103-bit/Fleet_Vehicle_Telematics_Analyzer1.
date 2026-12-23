@@ -1,0 +1,85 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { apiRequest, getStoredToken, setStoredToken } from '../api/client';
+
+const AuthContext = createContext(null);
+
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  const refreshUser = useCallback(async () => {
+    const tok = getStoredToken();
+    if (!tok) {
+      setUser(null);
+      setLoading(false);
+      return null;
+    }
+    try {
+      const data = await apiRequest('/api/auth/me');
+      setUser(data.user || null);
+      if (!data.user) setStoredToken('');
+      return data.user || null;
+    } catch {
+      setStoredToken('');
+      setUser(null);
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshUser();
+  }, [refreshUser]);
+
+  const login = async (identifier, password, expectedRole = null) => {
+    const data = await apiRequest('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier, password, expected_role: expectedRole }),
+    });
+    setStoredToken(data.token);
+    setUser(data.user);
+    return data.user;
+  };
+
+  const loginDemo = async (mode) => {
+    const data = await apiRequest('/api/auth/demo', {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    });
+    setStoredToken(data.token);
+    setUser(data.user);
+    return data.user;
+  };
+
+  const signupOwner = async (payload) => {
+    return apiRequest('/api/auth/signup/owner', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  };
+
+  const signupDriver = async (payload) => {
+    return apiRequest('/api/auth/signup/driver', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  };
+
+  const logout = () => {
+    setStoredToken('');
+    setUser(null);
+  };
+
+  return (
+    <AuthContext.Provider
+      value={{ user, loading, refreshUser, login, loginDemo, signupOwner, signupDriver, logout }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  return useContext(AuthContext);
+}

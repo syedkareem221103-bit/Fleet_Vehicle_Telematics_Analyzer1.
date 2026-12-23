@@ -3,7 +3,7 @@ import streamlit as st
 
 from database.db_manager import init_db, list_maintenance_alerts, list_trips, list_vehicles
 from utils.auth import logout_user, render_top_navbar
-from utils.preprocessing import get_cached_telemetry
+from utils.preprocessing import get_active_dataset_summary
 from utils.twin_3d import render_vehicle_digital_twin
 from utils.ui_3d import (
     FAVICON_PATH,
@@ -38,12 +38,14 @@ trips = list_trips()
 open_alerts = list_maintenance_alerts(status="Open")
 
 try:
-    telemetry_df = get_cached_telemetry()
-    telemetry_rows = f"{len(telemetry_df):,}"
-    telemetry_vehicles = telemetry_df["Vehicle_ID"].nunique()
+    ds_summary = get_active_dataset_summary()
+    telemetry_card_label = ds_summary["card_label"]
+    telemetry_rows = ds_summary["rows_str"]
+    telemetry_delta = ds_summary["delta_str"]
 except Exception:
+    telemetry_card_label = "Historical GPS Pings"
     telemetry_rows = "32,065"
-    telemetry_vehicles = 25
+    telemetry_delta = "25 Tracked Units • Vectorized"
 
 # Pick showcase truck (prefer critical/active demo showcase matching blueprint reference)
 showcase_vehicle = (
@@ -106,9 +108,9 @@ render_kpi_deck(
             "spark": [1, 2, 2, 3, 3, max(len(vehicles), 1)],
         },
         {
-            "label": "Historical GPS Pings",
+            "label": telemetry_card_label,
             "value": telemetry_rows,
-            "delta": f"{telemetry_vehicles} Tracked Units (Vectorized)",
+            "delta": telemetry_delta,
             "accent": "#38BDF8",
             "status_dot": "#38BDF8",
             "spark": [18, 22, 26, 29, 31, 32],

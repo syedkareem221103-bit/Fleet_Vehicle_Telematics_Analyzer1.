@@ -20,7 +20,7 @@ st.set_page_config(
 )
 
 inject_spatial_css(show_sidebar=True)
-render_top_navbar(active_page="scorecard")
+render_top_navbar(active_page="scorecard", show_deploy_slot=True)
 
 render_hero_banner(
     title="Driver Performance Scorecard // Safety & Eco-Driving Index",

@@ -101,6 +101,7 @@ def _get_role_nav_items(user: Optional[Dict[str, Any]]) -> List[Tuple[str, str, 
             ("routes", "pages/5_Route_Efficiency.py", "Route", "🛣️"),
             ("overview", "pages/6_Fleet_Overview.py", "Fleet", "📊"),
             ("scorecard", "pages/4_Driver_Scorecard.py", "Scorecard", "🏆"),
+            ("explorer", "pages/7_Dataset_Explorer.py", "Dataset Explorer", "🔬"),
         ]
     )
     return items
@@ -396,10 +397,14 @@ def _render_search_results(
         st.markdown("</div>", unsafe_allow_html=True)
 
 
-def render_top_navbar(active_page: str = "portal") -> Optional[Dict[str, Any]]:
+def render_top_navbar(
+    active_page: str = "portal",
+    show_deploy_slot: bool = False,
+) -> Optional[Dict[str, Any]]:
     """
-    Render the Sticky Top Navbar with tight left & right clusters separated by space:
-    [PNG Logo] [Dashboard] [⛽ Idling]   <space>   [🔍 Search] [🔑 Sign In] [📝 Sign Up]
+    Render the Sticky Top Navbar:
+    - On app.py / Owner / Driver: [PNG Logo] [Dashboard] [Idling] <space> [Search] [Sign In] [Sign Up]
+    - On analytics dashboards (show_deploy_slot=True): replaces [Sign In] [Sign Up] with space for [Deploy] [⋮]
     """
     user = refresh_session_user()
     nav_items = _get_role_nav_items(user)
@@ -407,12 +412,25 @@ def render_top_navbar(active_page: str = "portal") -> Optional[Dict[str, Any]]:
     logo_uri = get_navbar_logo_data_uri()
 
     with st.container(key="sticky_top_navbar"):
-        # cols[0..2] = left nav cluster (wide horizontal logo + Dashboard + Idling), cols[3] = spacer, cols[4..6] = search + auth
-        cols = st.columns(
-            [1.85, 0.90, 0.85, 0.80, 1.90, 0.90, 0.90],
-            vertical_alignment="center",
-            gap="small",
-        )
+        if show_deploy_slot and not user:
+            # cols[0..2] = logo + Dashboard + Idling, cols[3] = spacer, cols[4] = Search, cols[5] = Deploy + 3-dots slot
+            cols = st.columns(
+                [1.85, 1.08, 0.96, 0.45, 2.05, 1.25],
+                vertical_alignment="center",
+                gap="small",
+            )
+        elif show_deploy_slot and user:
+            cols = st.columns(
+                [1.75, 1.05, 0.92, 0.25, 1.65, 0.95, 0.85, 1.20],
+                vertical_alignment="center",
+                gap="small",
+            )
+        else:
+            cols = st.columns(
+                [1.75, 1.05, 0.95, 0.30, 1.70, 1.02, 1.05],
+                vertical_alignment="center",
+                gap="small",
+            )
 
         with cols[0]:
             if logo_uri:
@@ -446,6 +464,7 @@ def render_top_navbar(active_page: str = "portal") -> Optional[Dict[str, Any]]:
                 _safe_nav_link("pages/5_Route_Efficiency.py", label="Route", icon="🛣️", is_active=(active_page == "routes"))
                 _safe_nav_link("pages/6_Fleet_Overview.py", label="Fleet", icon="📊", is_active=(active_page == "overview"))
                 _safe_nav_link("pages/4_Driver_Scorecard.py", label="Scorecard", icon="🏆", is_active=(active_page == "scorecard"))
+                _safe_nav_link("pages/7_Dataset_Explorer.py", label="Dataset Explorer", icon="🔬", is_active=(active_page == "explorer"))
 
         # cols[3] intentionally empty spacer between left nav and right search/auth cluster
 
@@ -478,11 +497,13 @@ def render_top_navbar(active_page: str = "portal") -> Optional[Dict[str, Any]]:
                 if st.button("⏻ Sign Out", key=f"{key_prefix}_signout_btn", use_container_width=True):
                     logout_user()
                     _safe_switch_page("app.py")
-        else:
+            # cols[7] when show_deploy_slot=True remains empty for Deploy + 3-dots
+        elif not show_deploy_slot:
             with cols[5]:
                 _render_signin_popover(key_prefix=key_prefix)
             with cols[6]:
                 _render_signup_popover(key_prefix=key_prefix)
+        # else (show_deploy_slot and not user): cols[5] remains empty for Deploy + 3-dots
 
     if search_q and search_q.strip():
         _render_search_results(search_q, user, nav_items, key_prefix=key_prefix)

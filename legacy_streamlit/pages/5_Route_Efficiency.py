@@ -22,7 +22,7 @@ st.set_page_config(
 )
 
 inject_spatial_css(show_sidebar=True)
-render_top_navbar(active_page="routes")
+render_top_navbar(active_page="routes", show_deploy_slot=True)
 
 render_hero_banner(
     title="Route Efficiency & Detour Analytics // Spatial Corridors",

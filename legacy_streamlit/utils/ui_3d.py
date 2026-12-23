@@ -57,15 +57,75 @@ def inject_spatial_css(show_sidebar: bool = False) -> None:
     sidebar_css = (
         """
         header[data-testid="stHeader"] {
+            position: fixed !important;
+            top: 8px !important;
+            left: 0 !important;
+            right: 0 !important;
+            height: 64px !important;
+            min-height: 64px !important;
             background: transparent !important;
             border-bottom: none !important;
             pointer-events: none !important;
-            z-index: 999990 !important;
+            z-index: 1000002 !important;
         }
-        header[data-testid="stHeader"] button,
-        [data-testid="stExpandSidebarButton"],
         [data-testid="stToolbar"] {
+            position: relative !important;
+            width: 100% !important;
+            height: 64px !important;
+            display: flex !important;
+            align-items: center !important;
+            pointer-events: none !important;
+        }
+        [data-testid="stToolbar"] > div {
+            width: 100% !important;
+            height: 64px !important;
+            display: flex !important;
+            align-items: center !important;
+            pointer-events: none !important;
+        }
+        [data-testid="stToolbar"] > div > div:last-child {
+            margin-left: auto !important;
+            margin-right: 2.5rem !important;
+            display: flex !important;
+            align-items: center !important;
+            gap: 6px !important;
             pointer-events: auto !important;
+        }
+        [data-testid="stAppDeployButton"],
+        [data-testid="stMainMenu"],
+        [data-testid="stToolbarActions"],
+        [data-testid="stExpandSidebarButton"] {
+            pointer-events: auto !important;
+        }
+        [data-testid="stAppDeployButton"] button {
+            height: 36px !important;
+            min-height: 36px !important;
+            padding: 0 14px !important;
+            border-radius: 999px !important;
+            background: #F8FAFC !important;
+            border: 1.5px solid #0284C7 !important;
+            color: #0F172A !important;
+            font-weight: 700 !important;
+        }
+        [data-testid="stAppDeployButton"] button:hover {
+            background: #E0F2FE !important;
+            color: #0369A1 !important;
+        }
+        [data-testid="stMainMenu"] button {
+            height: 36px !important;
+            min-height: 36px !important;
+            width: 36px !important;
+            border-radius: 999px !important;
+            background: #F8FAFC !important;
+            border: 1px solid #CBD5E1 !important;
+            color: #0F172A !important;
+        }
+        [data-testid="stMainMenu"] button:hover {
+            border-color: #0284C7 !important;
+            background: #E0F2FE !important;
+        }
+        [data-testid="stExpandSidebarButton"] {
+            margin-left: 0.65rem !important;
         }
         [data-testid="stDecoration"] {
             display: none !important;
@@ -75,13 +135,14 @@ def inject_spatial_css(show_sidebar: bool = False) -> None:
             padding-bottom: 1.5rem !important;
         }
         .st-key-sticky_top_navbar {
-            left: 3.5rem !important;
-            right: 5.0rem !important;
+            left: 3.4rem !important;
+            right: 1.75rem !important;
             top: 8px !important;
             z-index: 1000000 !important;
         }
         body:has(section[data-testid="stSidebar"][aria-expanded="true"]) .st-key-sticky_top_navbar {
-            left: 22.5rem !important;
+            left: 22.0rem !important;
+            right: 1.75rem !important;
         }
         """
         if show_sidebar
@@ -175,12 +236,14 @@ def inject_spatial_css(show_sidebar: bool = False) -> None:
         .st-key-sticky_top_navbar [data-testid="stPageLink-NavLink"] {{
             height: 40px !important;
             min-height: 40px !important;
+            padding: 0 10px !important;
+            white-space: nowrap !important;
             border-radius: 9px !important;
             background: #F8FAFC !important;
             border: 1px solid #CBD5E1 !important;
             color: #0F172A !important;
             font-weight: 600 !important;
-            font-size: 0.88rem !important;
+            font-size: 0.85rem !important;
             transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease !important;
         }}
 
@@ -228,6 +291,19 @@ def inject_spatial_css(show_sidebar: bool = False) -> None:
         section[data-testid="stSidebar"] {{
             background: #FFFFFF;
             border-right: 1px solid rgba(2, 132, 199, 0.16);
+        }}
+
+        section[data-testid="stSidebar"] .stButton > button {{
+            border-radius: 10px;
+            border: 1px solid rgba(2, 132, 199, 0.28);
+            font-weight: 600;
+            font-size: 0.84rem;
+        }}
+
+        section[data-testid="stSidebar"] [data-testid="stFileUploader"] section {{
+            border-radius: 10px;
+            border: 1px dashed rgba(2, 132, 199, 0.35);
+            background: #F8FAFC;
         }}
 
         h1, h2, h3, .cyber-title {{
@@ -513,6 +589,12 @@ def inject_spatial_css(show_sidebar: bool = False) -> None:
                 left: 0.75rem !important;
                 right: 0.75rem !important;
                 top: 6px !important;
+            }}
+            [data-testid="stToolbar"] > div > div:last-child {{
+                margin-right: 1.2rem !important;
+            }}
+            [data-testid="stExpandSidebarButton"] {{
+                margin-left: 0.35rem !important;
             }}
             .block-container {{
                 padding-top: 9.2rem !important;
