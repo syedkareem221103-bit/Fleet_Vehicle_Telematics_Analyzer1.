@@ -1,0 +1,23 @@
+# Python virtual environment & bytecode
+venv/
+.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+
+# Node dependencies & Vite build output
+node_modules/
+**/node_modules/
+frontend/dist/
+dist/
+.vite/
+*.local
+
+# OS & editor artifacts
+.DS_Store
+**/.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/
