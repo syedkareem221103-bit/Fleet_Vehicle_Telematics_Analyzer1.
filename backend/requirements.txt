@@ -2,7 +2,11 @@ fastapi
 uvicorn
 pydantic
 python-multipart
+python-dotenv
+PyJWT
+slowapi
 pandas
 numpy
 scikit-learn
+joblib
 geopy

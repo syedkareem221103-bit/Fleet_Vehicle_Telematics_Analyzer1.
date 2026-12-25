@@ -21,3 +21,13 @@ dist/
 *.swo
 .vscode/
 .idea/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Trained ML artifacts (auto-trained at startup)
+backend/models/*.joblib
+*.joblib
+*.pkl

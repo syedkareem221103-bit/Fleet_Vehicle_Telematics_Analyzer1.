@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useDatasets } from '../context/DatasetContext';
 import Footer from '../components/Footer';
 import KpiDeck from '../components/KpiDeck';
+import MLRiskBadge from '../components/MLRiskBadge';
 import VehicleDigitalTwin3D from '../components/VehicleDigitalTwin3D';
 
 export default function LandingPortal() {
@@ -159,6 +160,8 @@ export default function LandingPortal() {
         showDataStream
         titlePrefix="3D VEHICLE DESIGN WITH DATA"
       />
+
+      <MLRiskBadge mlRisk={showcaseVehicle.ml_risk} title="SCIKIT-LEARN 3D TWIN BREAKDOWN RISK" />
 
       <div className="glass-section" style={{ marginTop: 14 }}>
         <button

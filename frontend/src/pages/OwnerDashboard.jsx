@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import FleetMap from '../components/FleetMap';
 import Footer from '../components/Footer';
 import KpiDeck from '../components/KpiDeck';
+import MLRiskBadge from '../components/MLRiskBadge';
 import VehicleDigitalTwin3D from '../components/VehicleDigitalTwin3D';
 
 const VEHICLE_TYPES = [
@@ -109,6 +110,7 @@ export default function OwnerDashboard() {
 
   // Health editor state
   const [healthForm, setHealthForm] = useState(null);
+  const [liveTwinRisk, setLiveTwinRisk] = useState(null);
 
   // New vehicle form
   const [newVeh, setNewVeh] = useState({
@@ -133,6 +135,8 @@ export default function OwnerDashboard() {
   const [cargoPreset, setCargoPreset] = useState('FMCG Consumer Goods & Fresh Produce');
   const [cargoItem, setCargoItem] = useState('FMCG Consumer Goods & Fresh Produce');
   const [cargoWeightTons, setCargoWeightTons] = useState(12.5);
+  const [trafficLevel, setTrafficLevel] = useState(4.5);
+  const [weatherSeverity, setWeatherSeverity] = useState(0.2);
   const [dispatchNote, setDispatchNote] = useState('Follow shortest highway corridor and maintain eco-cruise speed.');
   const [routePlan, setRoutePlan] = useState(null);
 
@@ -197,10 +201,40 @@ export default function OwnerDashboard() {
         operational_status: v.operational_status,
         clear_issue: Boolean(v.issue_report),
       });
+      setLiveTwinRisk(v.ml_risk || null);
     }
   }, [data, selectedVid]);
 
-  // Auto compute Dijkstra route preview
+  // Live ML Twin breakdown preview as Owner adjusts diagnostic controls
+  useEffect(() => {
+    if (!healthForm || !data?.vehicles?.length || user?.role !== 'owner') return undefined;
+    const v = data.vehicles.find((x) => x.id === Number(selectedVid));
+    const openCnt = v
+      ? (data.open_alerts || []).filter((a) => a.vehicle_id === v.id).length
+      : 0;
+    const t = setTimeout(() => {
+      apiRequest('/api/ml/predict-vehicle', {
+        method: 'POST',
+        body: JSON.stringify({
+          engine_status: healthForm.engine_status,
+          engine_temp_c: Number(healthForm.engine_temp_c),
+          tire_status: healthForm.tire_status,
+          tire_psi: Number(healthForm.tire_psi),
+          brake_status: healthForm.brake_status,
+          battery_status: healthForm.battery_status,
+          current_fuel_pct: Number(healthForm.current_fuel_pct),
+          odometer_km: Number(healthForm.odometer_km),
+          overall_health: healthForm.overall_health,
+          open_alert_count: healthForm.clear_issue ? 0 : openCnt,
+        }),
+      })
+        .then((res) => setLiveTwinRisk(res))
+        .catch(() => {});
+    }, 180);
+    return () => clearTimeout(t);
+  }, [healthForm, data, selectedVid, user]);
+
+  // Auto compute Dijkstra + ML route preview
   useEffect(() => {
     if (!data?.cities?.length || user?.role !== 'owner') return;
     const citiesByName = Object.fromEntries(data.cities.map((c) => [c.name, c]));
@@ -218,11 +252,16 @@ export default function OwnerDashboard() {
         dest_lat: Number(dst.lat),
         dest_lon: Number(dst.lon),
         mileage_km_per_l: Number(mileageEst),
+        cargo_weight_tons: Number(cargoWeightTons) || 0.0,
+        traffic_level: Number(trafficLevel),
+        weather_severity: Number(weatherSeverity),
+        driver_id: dispDriverId ? Number(dispDriverId) : null,
+        vehicle_id: dispVehicleId ? Number(dispVehicleId) : null,
       }),
     })
       .then((rp) => setRoutePlan(rp))
       .catch(() => {});
-  }, [data, user, coordMode, originCity, destCity, customOrigin, customDest, mileageEst]);
+  }, [data, user, coordMode, originCity, destCity, customOrigin, customDest, mileageEst, cargoWeightTons, trafficLevel, weatherSeverity, dispDriverId, dispVehicleId]);
 
   if (authLoading) {
     return <div className="glass-section">Loading Owner Command Center...</div>;
@@ -322,6 +361,8 @@ export default function OwnerDashboard() {
           mileage_km_per_l: Number(mileageEst),
           cargo_item: cargoItem.trim(),
           cargo_weight_tons: Number(cargoWeightTons) || 0.0,
+          traffic_level: Number(trafficLevel),
+          weather_severity: Number(weatherSeverity),
           dispatch_note: dispatchNote,
         }),
       });
@@ -514,6 +555,11 @@ export default function OwnerDashboard() {
               </select>
 
               <VehicleDigitalTwin3D vehicle={selectedVehicle} height={330} />
+
+              <MLRiskBadge
+                mlRisk={liveTwinRisk || selectedVehicle.ml_risk}
+                title="ML PREDICTIVE BREAKDOWN RISK"
+              />
 
               <form onSubmit={handleSaveHealth} style={{ marginTop: 12 }}>
                 <div className="two-col-grid" style={{ gap: 8, marginBottom: 8 }}>
@@ -712,6 +758,21 @@ export default function OwnerDashboard() {
                     onChange={(e) => setCargoItem(e.target.value)}
                   />
                 </div>
+                <div className="two-col-grid" style={{ gap: 8, marginBottom: 0 }}>
+                  <div>
+                    <label className="field-label">Traffic Density ({trafficLevel}/10)</label>
+                    <input type="range" min={1} max={10} step={0.5} style={{ width: '100%' }} value={trafficLevel} onChange={(e) => setTrafficLevel(Number(e.target.value))} />
+                  </div>
+                  <div>
+                    <label className="field-label">Weather Condition</label>
+                    <select className="arctic-select" value={weatherSeverity} onChange={(e) => setWeatherSeverity(Number(e.target.value))}>
+                      <option value={0.05}>Clear Skies (5%)</option>
+                      <option value={0.2}>Light Haze (20%)</option>
+                      <option value={0.5}>Monsoon Rain (50%)</option>
+                      <option value={0.85}>Severe Storm / Fog (85%)</option>
+                    </select>
+                  </div>
+                </div>
                 <div>
                   <label className="field-label">Truck Mileage: {mileageEst} km/L</label>
                   <input type="range" min={2.5} max={7.0} step={0.25} style={{ width: '100%' }} value={mileageEst} onChange={(e) => setMileageEst(Number(e.target.value))} />
@@ -726,11 +787,41 @@ export default function OwnerDashboard() {
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, textAlign: 'center' }}>
                       <div><div style={{ fontSize: '0.72rem', color: '#64748B' }}>DISTANCE</div><strong>{routePlan.shortest_distance_km} km</strong></div>
                       <div><div style={{ fontSize: '0.72rem', color: '#64748B' }}>FUEL BUDGET</div><strong>{routePlan.estimated_fuel_l} L</strong></div>
-                      <div><div style={{ fontSize: '0.72rem', color: '#64748B' }}>ETA</div><strong>{routePlan.estimated_duration_hrs} h</strong></div>
+                      <div><div style={{ fontSize: '0.72rem', color: '#64748B' }}>BASE ETA</div><strong>{routePlan.estimated_duration_hrs} h</strong></div>
                     </div>
                     <div style={{ fontSize: '0.76rem', color: '#0369A1', marginTop: 6, textAlign: 'center' }}>
                       {routePlan.corridor_mode}
                     </div>
+                    {routePlan.ml_prediction && (
+                      <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed #CBD5E1', fontSize: '0.78rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
+                          <span className="mono-font" style={{ fontWeight: 700, color: '#0F172A' }}>
+                            🤖 SKLEARN FORECAST
+                          </span>
+                          <span
+                            className="mono-font"
+                            style={{
+                              fontWeight: 800,
+                              color:
+                                routePlan.ml_prediction.dispatch_risk_level === 'High Risk'
+                                  ? '#E11D48'
+                                  : routePlan.ml_prediction.dispatch_risk_level === 'Moderate Risk'
+                                    ? '#D97706'
+                                    : '#059669',
+                            }}
+                          >
+                            {routePlan.ml_prediction.dispatch_risk_level.toUpperCase()} ({routePlan.ml_prediction.delay_probability_pct}% Delay Prob)
+                          </span>
+                        </div>
+                        <div style={{ color: '#334155' }}>
+                          <b>ML Fuel:</b> {routePlan.ml_prediction.ml_predicted_fuel_l} L ({routePlan.ml_prediction.fuel_delta_pct >= 0 ? '+' : ''}{routePlan.ml_prediction.fuel_delta_pct}%) •{' '}
+                          <b>Adj. ETA:</b> {routePlan.ml_prediction.adjusted_eta_hours} h (+{routePlan.ml_prediction.predicted_delay_hours} h)
+                        </div>
+                        <div style={{ color: '#475569', marginTop: 3 }}>
+                          {routePlan.ml_prediction.safety_advisory}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 

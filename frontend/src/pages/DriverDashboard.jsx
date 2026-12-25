@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import FleetMap from '../components/FleetMap';
 import Footer from '../components/Footer';
 import KpiDeck from '../components/KpiDeck';
+import MLRiskBadge from '../components/MLRiskBadge';
 import VehicleDigitalTwin3D from '../components/VehicleDigitalTwin3D';
 
 export default function DriverDashboard() {
@@ -246,6 +247,21 @@ export default function DriverDashboard() {
                   </div>
                 </div>
               </div>
+              {routeInfo?.ml_prediction && (
+                <div className="glass-section" style={{ marginTop: 10, background: '#F8FAFC', borderLeft: '4px solid #0284C7' }}>
+                  <div className="mono-font" style={{ fontSize: '0.73rem', fontWeight: 800, color: '#0284C7' }}>
+                    🤖 AI CORRIDOR FORECAST // {routeInfo.ml_prediction.dispatch_risk_level.toUpperCase()}
+                  </div>
+                  <div style={{ fontSize: '0.84rem', color: '#0F172A', marginTop: 4 }}>
+                    Est. ML Fuel: <strong>{routeInfo.ml_prediction.ml_predicted_fuel_l} L</strong> •{' '}
+                    Adjusted ETA: <strong>{routeInfo.ml_prediction.adjusted_eta_hours} h</strong> •{' '}
+                    Delay Risk: <strong>{routeInfo.ml_prediction.delay_probability_pct}%</strong>
+                  </div>
+                  <div style={{ fontSize: '0.79rem', color: '#475569', marginTop: 3 }}>
+                    {routeInfo.ml_prediction.safety_advisory}
+                  </div>
+                </div>
+              )}
             </>
           ) : (
             <div className="glass-section">No active route assigned. When the Owner dispatches a trip, your optimal route will render here.</div>
@@ -302,6 +318,7 @@ export default function DriverDashboard() {
                     <b>Assigned Unit:</b> {vehicle.reg_no} — {vehicle.model}<br />
                     <b>Odometer:</b> {Number(vehicle.odometer_km).toLocaleString()} km | <b>Status:</b> {vehicle.operational_status}
                   </div>
+                  <MLRiskBadge mlRisk={vehicle.ml_risk} title="ASSIGNED UNIT ML BREAKDOWN RISK" />
                   {vehicle.issue_report && (
                     <div className="glass-section" style={{ borderColor: '#D97706', background: '#FFFBEB' }}>
                       📌 Open Alert: {vehicle.issue_report}

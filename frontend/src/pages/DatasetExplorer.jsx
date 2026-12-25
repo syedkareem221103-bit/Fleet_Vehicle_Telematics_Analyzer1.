@@ -126,6 +126,9 @@ export default function DatasetExplorer() {
   const [dateEnd, setDateEnd] = useState('');
 
   const [data, setData] = useState(null);
+  const [aiInsights, setAiInsights] = useState(null);
+  const [quickAnswer, setQuickAnswer] = useState(null);
+  const [askingAi, setAskingAi] = useState(false);
   const [activeTab, setActiveTab] = useState('profile');
 
   // Custom chart builder state
@@ -177,6 +180,28 @@ export default function DatasetExplorer() {
   useEffect(() => {
     fetchExplorer().catch(() => {});
   }, [fetchExplorer, catalog.active_dataset_id]);
+
+  useEffect(() => {
+    setQuickAnswer(null);
+    apiRequest('/api/ai/dataset-insights')
+      .then((res) => setAiInsights(res))
+      .catch(() => setAiInsights(null));
+  }, [catalog.active_dataset_id]);
+
+  const askInlineQuestion = async (question) => {
+    setAskingAi(true);
+    try {
+      const res = await apiRequest('/api/ai/chat', {
+        method: 'POST',
+        body: JSON.stringify({ question }),
+      });
+      setQuickAnswer({ question, answer: res.answer, engine: res.engine_label });
+    } catch (err) {
+      setQuickAnswer({ question, answer: err.message, engine: 'Error' });
+    } finally {
+      setAskingAi(false);
+    }
+  };
 
   useEffect(() => {
     if (!builder.x_col || !data) return;
@@ -303,6 +328,53 @@ export default function DatasetExplorer() {
             ) : (
               <>
                 <KpiDeck cards={data.kpis} />
+
+                {aiInsights && (
+                  <div className="glass-section" style={{ borderLeft: '4px solid #0284C7', background: 'rgba(240, 249, 255, 0.72)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
+                      <div className="mono-font" style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0284C7' }}>
+                        ✨ DYNAMIC AI DATASET BRIEF // {aiInsights.domain_label.toUpperCase()}
+                      </div>
+                      <span className="mono-font" style={{ fontSize: '0.72rem', color: '#0369A1', fontWeight: 700 }}>
+                        {aiInsights.engine_label}
+                      </span>
+                    </div>
+                    <p style={{ margin: '0 0 8px 0', color: '#0F172A', fontSize: '0.9rem', fontWeight: 500 }}>
+                      {aiInsights.executive_summary}
+                    </p>
+                    {aiInsights.key_findings?.length > 0 && (
+                      <ul style={{ margin: '0 0 8px 18px', padding: 0, color: '#334155', fontSize: '0.84rem' }}>
+                        {aiInsights.key_findings.map((f, i) => <li key={i}>{f}</li>)}
+                      </ul>
+                    )}
+                    {aiInsights.recommendations?.length > 0 && (
+                      <div style={{ fontSize: '0.8rem', color: '#0369A1', marginBottom: 8 }}>
+                        <strong>Recommended Next Step:</strong> {aiInsights.recommendations.join(' • ')}
+                      </div>
+                    )}
+                    {aiInsights.suggested_questions?.length > 0 && (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {aiInsights.suggested_questions.map((q, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            className="copilot-chip"
+                            disabled={askingAi}
+                            onClick={() => askInlineQuestion(q)}
+                          >
+                            ✨ {q}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {quickAnswer && (
+                      <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: '#FFFFFF', border: '1px solid #CBD5E1', fontSize: '0.83rem' }}>
+                        <div style={{ fontWeight: 700, color: '#0284C7', marginBottom: 4 }}>Q: {quickAnswer.question}</div>
+                        <div style={{ whiteSpace: 'pre-wrap', color: '#0F172A' }}>{quickAnswer.answer}</div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <h3>📈 Automated Dataset Insights</h3>
                 <div className="two-col-grid">

@@ -19,7 +19,7 @@ const INDIAN_STATES = [
 ];
 
 export default function TopNavbar() {
-  const { user, login, loginDemo, signupOwner, signupDriver, logout } = useAuth();
+  const { user, demoMode, login, loginDemo, signupOwner, signupDriver, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const navRef = useRef(null);
@@ -369,21 +369,23 @@ export default function TopNavbar() {
 
                       {signinTab === 'owner' ? (
                         <div>
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            style={{ width: '100%', marginBottom: 10 }}
-                            disabled={busy}
-                            onClick={() => handleDemo('owner', '/owner')}
-                          >
-                            ⚡ One-Click Owner Demo
-                          </button>
+                          {demoMode && (
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              style={{ width: '100%', marginBottom: 10 }}
+                              disabled={busy}
+                              onClick={() => handleDemo('owner', '/owner')}
+                            >
+                              ⚡ One-Click Owner Demo
+                            </button>
+                          )}
                           <form onSubmit={handleOwnerLogin}>
                             <label className="field-label">Owner Email or Username</label>
                             <input
                               className="arctic-input"
                               style={{ marginBottom: 8 }}
-                              placeholder="owner@fleetos.in"
+                              placeholder="Email or username"
                               value={ownerIn.id}
                               onChange={(e) => setOwnerIn({ ...ownerIn, id: e.target.value })}
                               required
@@ -402,36 +404,40 @@ export default function TopNavbar() {
                               Sign In as Owner
                             </button>
                           </form>
-                          <div style={{ fontSize: '0.74rem', color: '#64748B', marginTop: 8 }}>
-                            Demo Owner: <code>owner@fleetos.in</code> / <code>owner123</code>
-                          </div>
+                          {demoMode && (
+                            <div style={{ fontSize: '0.74rem', color: '#64748B', marginTop: 8 }}>
+                              Demo access active via one-click button (<code>owner@fleetos.in</code>).
+                            </div>
+                          )}
                         </div>
                       ) : (
                         <div>
-                          <div className="two-col-grid" style={{ gap: 8, marginBottom: 10 }}>
-                            <button
-                              type="button"
-                              className="btn btn-primary"
-                              disabled={busy}
-                              onClick={() => handleDemo('driver_approved', '/driver')}
-                            >
-                              🟢 Approved Demo
-                            </button>
-                            <button
-                              type="button"
-                              className="btn"
-                              disabled={busy}
-                              onClick={() => handleDemo('driver_pending', '/driver')}
-                            >
-                              🟡 Pending Demo
-                            </button>
-                          </div>
+                          {demoMode && (
+                            <div className="two-col-grid" style={{ gap: 8, marginBottom: 10 }}>
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                disabled={busy}
+                                onClick={() => handleDemo('driver_approved', '/driver')}
+                              >
+                                🟢 Approved Demo
+                              </button>
+                              <button
+                                type="button"
+                                className="btn"
+                                disabled={busy}
+                                onClick={() => handleDemo('driver_pending', '/driver')}
+                              >
+                                🟡 Pending Demo
+                              </button>
+                            </div>
+                          )}
                           <form onSubmit={handleDriverLogin}>
                             <label className="field-label">Driver Email or Username</label>
                             <input
                               className="arctic-input"
                               style={{ marginBottom: 8 }}
-                              placeholder="arjun@fleetos.in"
+                              placeholder="Email or username"
                               value={drvIn.id}
                               onChange={(e) => setDrvIn({ ...drvIn, id: e.target.value })}
                               required
@@ -450,9 +456,11 @@ export default function TopNavbar() {
                               Sign In as Driver
                             </button>
                           </form>
-                          <div style={{ fontSize: '0.74rem', color: '#64748B', marginTop: 8 }}>
-                            Demo Driver: <code>arjun@fleetos.in</code> / <code>driver123</code>
-                          </div>
+                          {demoMode && (
+                            <div style={{ fontSize: '0.74rem', color: '#64748B', marginTop: 8 }}>
+                              Demo access active via one-click buttons (<code>arjun@fleetos.in</code>).
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

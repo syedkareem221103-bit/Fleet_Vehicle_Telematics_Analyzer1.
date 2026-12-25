@@ -8,6 +8,15 @@ from typing import Any, Dict, List, Optional
 
 
 DB_PATH = Path(__file__).resolve().parent / "fleet.db"
+_PBKDF2_ITERATIONS = 600_000
+
+
+def _is_demo_mode() -> bool:
+    env_val = os.environ.get("ENV", "development").strip().lower()
+    raw = os.environ.get("DEMO_MODE")
+    if raw is None or raw.strip() == "":
+        return env_val != "production"
+    return raw.strip().lower() in ("1", "true", "yes", "on")
 
 
 def get_connection() -> sqlite3.Connection:
@@ -20,28 +29,38 @@ def get_connection() -> sqlite3.Connection:
 
 
 def hash_password(password: str) -> str:
-    """Hash a password using PBKDF2-HMAC-SHA256 with a random 16-byte salt."""
+    """Hash a password using PBKDF2-HMAC-SHA256 (600k iterations) with a random 16-byte salt."""
     salt = os.urandom(16).hex()
     digest = hashlib.pbkdf2_hmac(
         "sha256",
         password.encode("utf-8"),
         salt.encode("utf-8"),
-        120_000,
+        _PBKDF2_ITERATIONS,
     ).hex()
-    return f"{salt}${digest}"
+    return f"pbkdf2_sha256${_PBKDF2_ITERATIONS}${salt}${digest}"
 
 
 def verify_password(password: str, stored_hash: str) -> bool:
-    """Verify a plaintext password against a stored salt$hash value."""
-    try:
-        salt, expected_digest = stored_hash.split("$", 1)
-    except ValueError:
+    """Verify a plaintext password against current or legacy PBKDF2-HMAC-SHA256 formats."""
+    if not stored_hash or "$" not in stored_hash:
+        return False
+    parts = stored_hash.split("$")
+    if len(parts) == 4 and parts[0] == "pbkdf2_sha256":
+        try:
+            iterations = int(parts[1])
+            salt, expected_digest = parts[2], parts[3]
+        except ValueError:
+            return False
+    elif len(parts) == 2:
+        iterations = 120_000
+        salt, expected_digest = parts[0], parts[1]
+    else:
         return False
     computed = hashlib.pbkdf2_hmac(
         "sha256",
         password.encode("utf-8"),
         salt.encode("utf-8"),
-        120_000,
+        iterations,
     ).hex()
     return hmac.compare_digest(computed, expected_digest)
 
@@ -151,10 +170,11 @@ def init_db() -> None:
         if "issue_reported_by" not in veh_cols:
             conn.execute("ALTER TABLE vehicles ADD COLUMN issue_reported_by TEXT DEFAULT ''")
 
-        user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
-        veh_count = conn.execute("SELECT COUNT(*) FROM vehicles").fetchone()[0]
-        if user_count == 0 or veh_count < 10:
-            _seed_demo_data(conn)
+        if _is_demo_mode():
+            user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            veh_count = conn.execute("SELECT COUNT(*) FROM vehicles").fetchone()[0]
+            if user_count == 0 or veh_count < 10:
+                _seed_demo_data(conn)
 
 
 def _seed_demo_data(conn: sqlite3.Connection) -> None:
@@ -685,12 +705,20 @@ def _rows_to_dicts(rows: List[sqlite3.Row]) -> List[Dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+def _strip_password(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]:
+    if not row:
+        return None
+    data = dict(row)
+    data.pop("password_hash", None)
+    return data
+
+
 # ---------------------------------------------------
 # USER QUERIES & MUTATIONS
 # ---------------------------------------------------
 
 def authenticate_user(identifier: str, password: str) -> Optional[Dict[str, Any]]:
-    """Authenticate user by username or email and return user dict if valid."""
+    """Authenticate user by username or email and return sanitized user dict if valid."""
     init_db()
     clean_id = identifier.strip()
     with get_connection() as conn:
@@ -705,7 +733,7 @@ def authenticate_user(identifier: str, password: str) -> Optional[Dict[str, Any]
     if not row:
         return None
     if verify_password(password, row["password_hash"]):
-        return dict(row)
+        return _strip_password(row)
     return None
 
 
@@ -713,14 +741,16 @@ def get_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:
     init_db()
     with get_connection() as conn:
         row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-    return dict(row) if row else None
+    return _strip_password(row)
 
 
 def get_demo_user(mode: str) -> Optional[Dict[str, Any]]:
     """
-    Return a seeded demo user.
+    Return a seeded demo user when DEMO_MODE is enabled.
     mode: 'owner' | 'driver' | 'driver_approved' | 'driver_pending'
     """
+    if not _is_demo_mode():
+        return None
     init_db()
     with get_connection() as conn:
         if mode == "owner":
@@ -751,7 +781,7 @@ def get_demo_user(mode: str) -> Optional[Dict[str, Any]]:
                 row = conn.execute(
                     "SELECT * FROM users WHERE role = 'driver' ORDER BY id ASC LIMIT 1"
                 ).fetchone()
-    return dict(row) if row else None
+    return _strip_password(row)
 
 
 def create_driver_signup(
@@ -801,7 +831,7 @@ def create_driver_signup(
         )
         new_id = cur.lastrowid
         row = conn.execute("SELECT * FROM users WHERE id = ?", (new_id,)).fetchone()
-    return dict(row)
+    return _strip_password(row) or {}
 
 
 def create_owner_signup(
@@ -843,16 +873,20 @@ def create_owner_signup(
         )
         new_id = cur.lastrowid
         row = conn.execute("SELECT * FROM users WHERE id = ?", (new_id,)).fetchone()
-    return dict(row)
+    return _strip_password(row) or {}
 
 
 def list_drivers() -> List[Dict[str, Any]]:
-    """List all driver accounts joined with their assigned vehicle reg_no."""
+    """List all driver accounts (without password_hash) joined with assigned vehicle reg_no."""
     init_db()
     with get_connection() as conn:
         rows = conn.execute(
             """
-            SELECT u.*, v.reg_no AS assigned_reg_no, v.model AS assigned_model,
+            SELECT u.id, u.username, u.email, u.role, u.phone, u.country, u.state,
+                   u.license_no, u.license_type, u.license_expiry, u.experience_years,
+                   u.safety_score, u.approval_status, u.assigned_vehicle_id,
+                   u.requested_vehicle_no, u.created_at,
+                   v.reg_no AS assigned_reg_no, v.model AS assigned_model,
                    v.overall_health AS assigned_vehicle_health
             FROM users u
             LEFT JOIN vehicles v ON u.assigned_vehicle_id = v.id
@@ -1086,27 +1120,32 @@ def list_maintenance_alerts(
 ) -> List[Dict[str, Any]]:
     """List maintenance alerts joined with vehicle reg_no and driver username."""
     init_db()
-    clauses = []
-    params: List[Any] = []
-    if status:
-        clauses.append("m.status = ?")
-        params.append(status)
-    if vehicle_id is not None:
-        clauses.append("m.vehicle_id = ?")
-        params.append(vehicle_id)
-
-    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    sql = f"""
+    base_select = """
         SELECT m.*, v.reg_no AS vehicle_reg_no, v.model AS vehicle_model,
                COALESCE(u.username, 'Yard Telemetry') AS driver_name
         FROM maintenance_alerts m
         JOIN vehicles v ON m.vehicle_id = v.id
         LEFT JOIN users u ON m.driver_id = u.id
-        {where_sql}
-        ORDER BY CASE m.status WHEN 'Open' THEN 0 ELSE 1 END, m.id DESC
     """
+    order_clause = " ORDER BY CASE m.status WHEN 'Open' THEN 0 ELSE 1 END, m.id DESC"
     with get_connection() as conn:
-        rows = conn.execute(sql, tuple(params)).fetchall()
+        if status and vehicle_id is not None:
+            rows = conn.execute(
+                base_select + " WHERE m.status = ? AND m.vehicle_id = ?" + order_clause,
+                (status, vehicle_id),
+            ).fetchall()
+        elif status:
+            rows = conn.execute(
+                base_select + " WHERE m.status = ?" + order_clause,
+                (status,),
+            ).fetchall()
+        elif vehicle_id is not None:
+            rows = conn.execute(
+                base_select + " WHERE m.vehicle_id = ?" + order_clause,
+                (vehicle_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute(base_select + order_clause).fetchall()
     return _rows_to_dicts(rows)
 
 
@@ -1159,28 +1198,41 @@ def report_vehicle_issue(
 ) -> Dict[str, Any]:
     """Allow a driver to flag a vehicle issue, create a maintenance_alerts record, and alert the owner."""
     init_db()
-    col_map = {
-        "Engine": "engine_status",
-        "Tires": "tire_status",
-        "Brakes": "brake_status",
-        "Battery": "battery_status",
-    }
-    target_col = col_map.get(subsystem, "engine_status")
     health_val = "Unfit" if mark_unfit else "Fit"
     op_val = "Maintenance" if mark_unfit else "Idle"
     issue_summary = f"[{subsystem} - {severity}] {issue_description.strip()}"
 
+    update_queries = {
+        "Engine": """
+            UPDATE vehicles
+            SET engine_status = ?, overall_health = ?, operational_status = ?,
+                issue_report = ?, issue_reported_by = ?
+            WHERE id = ?
+        """,
+        "Tires": """
+            UPDATE vehicles
+            SET tire_status = ?, overall_health = ?, operational_status = ?,
+                issue_report = ?, issue_reported_by = ?
+            WHERE id = ?
+        """,
+        "Brakes": """
+            UPDATE vehicles
+            SET brake_status = ?, overall_health = ?, operational_status = ?,
+                issue_report = ?, issue_reported_by = ?
+            WHERE id = ?
+        """,
+        "Battery": """
+            UPDATE vehicles
+            SET battery_status = ?, overall_health = ?, operational_status = ?,
+                issue_report = ?, issue_reported_by = ?
+            WHERE id = ?
+        """,
+    }
+    update_sql = update_queries.get(subsystem, update_queries["Engine"])
+
     with get_connection() as conn:
         conn.execute(
-            f"""
-            UPDATE vehicles
-            SET {target_col} = ?,
-                overall_health = ?,
-                operational_status = ?,
-                issue_report = ?,
-                issue_reported_by = ?
-            WHERE id = ?
-            """,
+            update_sql,
             (
                 severity,
                 health_val,

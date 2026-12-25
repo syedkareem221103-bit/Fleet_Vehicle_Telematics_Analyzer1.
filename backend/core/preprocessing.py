@@ -705,7 +705,7 @@ def get_dataset_mode_info(entry: Dict[str, Any]) -> Dict[str, Any]:
     try:
         sample = read_csv_flexible(entry["path"], nrows=200)
         classification = classify_csv_domain(sample)
-    except Exception as exc:
+    except Exception:
         return {
             "mode": "generic",
             "auto_mode": "generic",
@@ -714,7 +714,7 @@ def get_dataset_mode_info(entry: Dict[str, Any]) -> Dict[str, Any]:
             "lat_col": None,
             "lon_col": None,
             "col_map": {},
-            "reason": f"Could not inspect CSV cleanly: {exc}",
+            "reason": "Could not inspect CSV cleanly; switched to General Explorer.",
         }
 
     auto_mode = classification["mode"]
@@ -748,15 +748,27 @@ def set_dataset_column_mapping(dataset_id: str, col_map: Dict[str, Optional[str]
 
 def save_uploaded_dataset(filename: str, csv_bytes: bytes) -> Dict[str, Any]:
     raw_name = Path(filename or "uploaded_dataset.csv").name
-    stem = re.sub(r"[^a-zA-Z0-9._-]+", "_", Path(raw_name).stem).strip("._") or "uploaded_dataset"
-    safe_name = f"{stem}.csv"
+    if Path(raw_name).suffix.lower() != ".csv":
+        raise ValueError("Only .csv files are permitted.")
+    if not csv_bytes:
+        raise ValueError("Uploaded CSV file is empty.")
+    if b"\x00" in csv_bytes[:8192]:
+        raise ValueError("Invalid binary content detected; expected plain text CSV.")
+    head_bytes = csv_bytes[:64].lstrip()
+    if head_bytes.startswith((b"PK\x03\x04", b"%PDF", b"\x89PNG", b"MZ")) or head_bytes.lower().startswith((b"<html", b"<!doctype", b"<script")):
+        raise ValueError("Unsupported file signature; expected valid CSV text.")
+
+    stem = re.sub(r"[^a-zA-Z0-9_-]+", "_", Path(raw_name).stem).strip("._-") or "uploaded_dataset"
+    safe_name = f"{stem[:80]}.csv"
 
     preview_df = read_csv_flexible(csv_bytes, nrows=200)
     if preview_df.empty or len(preview_df.columns) < 2:
         raise ValueError("Uploaded CSV must contain at least 2 columns and 1 data row.")
 
     CUSTOM_DATASETS_DIR.mkdir(parents=True, exist_ok=True)
-    target = CUSTOM_DATASETS_DIR / safe_name
+    target = (CUSTOM_DATASETS_DIR / safe_name).resolve()
+    if target.parent != CUSTOM_DATASETS_DIR.resolve():
+        raise ValueError("Invalid destination dataset path.")
     target.write_bytes(csv_bytes)
 
     dataset_id = f"custom::{safe_name}"
@@ -784,8 +796,8 @@ def delete_dataset(dataset_id: str) -> Tuple[bool, str, str]:
     path: Path = entry["path"]
     try:
         path.unlink(missing_ok=True)
-    except Exception as exc:
-        return False, f"Failed to delete '{entry['name']}': {exc}", get_active_dataset_id()
+    except Exception:
+        return False, f"Failed to delete '{entry['name']}'.", get_active_dataset_id()
 
     reg = _load_registry()
     for map_key in ("mappings", "modes"):

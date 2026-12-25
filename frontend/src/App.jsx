@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { AuthProvider } from './context/AuthContext';
 import { DatasetProvider } from './context/DatasetContext';
 import TopNavbar from './components/TopNavbar';
+import FleetCopilot from './components/FleetCopilot';
 import LandingPortal from './pages/LandingPortal';
 import OwnerDashboard from './pages/OwnerDashboard';
 import DriverDashboard from './pages/DriverDashboard';
@@ -42,6 +43,7 @@ function AppLayout() {
           <main className="app-main-content">{routesNode}</main>
         </div>
       )}
+      <FleetCopilot />
     </div>
   );
 }

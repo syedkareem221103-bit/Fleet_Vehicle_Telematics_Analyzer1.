@@ -6,8 +6,13 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [demoMode, setDemoMode] = useState(false);
 
   const refreshUser = useCallback(async () => {
+    apiRequest('/api/auth/config')
+      .then((cfg) => setDemoMode(Boolean(cfg?.demo_mode)))
+      .catch(() => setDemoMode(false));
+
     const tok = getStoredToken();
     if (!tok) {
       setUser(null);
@@ -73,7 +78,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, refreshUser, login, loginDemo, signupOwner, signupDriver, logout }}
+      value={{ user, loading, demoMode, refreshUser, login, loginDemo, signupOwner, signupDriver, logout }}
     >
       {children}
     </AuthContext.Provider>

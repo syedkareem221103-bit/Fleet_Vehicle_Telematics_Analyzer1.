@@ -42,7 +42,7 @@ export default function VehicleDigitalTwin3D({
     `ENGINE CORE // ${engineTemp}°C` +
     (engineStatus !== 'Healthy' ? ` [${engineStatus.toUpperCase()}]` : '');
   const tireLabel =
-    `REAR AXLE TIRE // ${tireStatus.toUpperCase()}<br/>${tirePsi} PSI` +
+    `REAR AXLE TIRE // ${tireStatus.toUpperCase()}\n${tirePsi} PSI` +
     (tireStatus !== 'Healthy' ? ' // PRESSURE DROP' : ' // NOMINAL');
 
   useEffect(() => {
@@ -334,7 +334,10 @@ export default function VehicleDigitalTwin3D({
       box.style.boxShadow = '0 4px 16px rgba(0,0,0,0.65)';
       box.style.border = `1px solid ${def.color}`;
       box.style.color = def.color;
-      box.innerHTML = def.text;
+      def.text.split('\n').forEach((line, idx) => {
+        if (idx > 0) box.appendChild(document.createElement('br'));
+        box.appendChild(document.createTextNode(line));
+      });
       calloutLayer.appendChild(box);
 
       const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');

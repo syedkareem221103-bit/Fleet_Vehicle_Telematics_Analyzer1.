@@ -1,58 +1,42 @@
-import base64
-import hashlib
-import hmac
-import json
-import os
-import time
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
+import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from backend.config import ACCESS_TOKEN_EXPIRE_MINUTES, JWT_ALGORITHM, JWT_SECRET
 from backend.core.db_manager import get_user_by_id
 
 
-_SECRET_KEY = os.environ.get(
-    "FLEET_OS_SECRET", "fleet-telematics-3d-spatial-command-os-key-2026"
-).encode("utf-8")
-_TOKEN_TTL_SEC = 60 * 60 * 24 * 7  # 7 days
 _bearer_scheme = HTTPBearer(auto_error=False)
 
 
-def _b64url_encode(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
-
-
-def _b64url_decode(data: str) -> bytes:
-    pad = "=" * ((4 - len(data) % 4) % 4)
-    return base64.urlsafe_b64decode(data + pad)
-
-
 def create_access_token(user: Dict[str, Any]) -> str:
-    """Create a compact HMAC-SHA256 signed session token containing user id and role."""
+    """Create a short-lived HS256-signed JWT containing user id and role."""
+    now = datetime.now(timezone.utc)
     payload = {
+        "sub": str(int(user["id"])),
         "uid": int(user["id"]),
         "role": str(user["role"]),
-        "exp": int(time.time()) + _TOKEN_TTL_SEC,
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)).timestamp()),
     }
-    body = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
-    sig = hmac.new(_SECRET_KEY, body.encode("ascii"), hashlib.sha256).digest()
-    return f"{body}.{_b64url_encode(sig)}"
+    token = jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    return token if isinstance(token, str) else token.decode("utf-8")
 
 
 def verify_access_token(token: str) -> Optional[Dict[str, Any]]:
-    """Verify HMAC signature & expiry, returning token payload or None."""
+    """Decode and verify JWT with explicitly pinned algorithm and required claims."""
     try:
-        body, sig_b64 = token.split(".", 1)
-        expected_sig = hmac.new(_SECRET_KEY, body.encode("ascii"), hashlib.sha256).digest()
-        provided_sig = _b64url_decode(sig_b64)
-        if not hmac.compare_digest(expected_sig, provided_sig):
-            return None
-        payload = json.loads(_b64url_decode(body).decode("utf-8"))
-        if int(payload.get("exp", 0)) < int(time.time()):
-            return None
+        payload = jwt.decode(
+            token,
+            JWT_SECRET,
+            algorithms=[JWT_ALGORITHM],
+            options={"require": ["exp", "sub", "uid", "role"]},
+        )
         return payload
-    except Exception:
+    except (jwt.InvalidTokenError, ValueError, TypeError):
         return None
 
 
@@ -69,8 +53,14 @@ def get_optional_user(
     payload = verify_access_token(creds.credentials)
     if not payload:
         return None
-    user = get_user_by_id(int(payload["uid"]))
-    return safe_user_dict(user) if user else None
+    try:
+        uid = int(payload["uid"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    user = get_user_by_id(uid)
+    if not user or str(user.get("role")) != str(payload.get("role")):
+        return None
+    return safe_user_dict(user)
 
 
 def get_current_user(

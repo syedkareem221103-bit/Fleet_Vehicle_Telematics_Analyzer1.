@@ -28,14 +28,21 @@ export async function apiRequest(path, options = {}) {
   });
 
   if (!res.ok) {
-    let message = `Request failed (${res.status})`;
-    try {
-      const errData = await res.json();
-      if (errData?.detail) {
-        message = typeof errData.detail === 'string' ? errData.detail : JSON.stringify(errData.detail);
+    if (res.status === 401 && token) {
+      setStoredToken('');
+    }
+    let message = res.status >= 500
+      ? 'Server error. Please try again shortly.'
+      : `Request failed (${res.status})`;
+    if (res.status < 500) {
+      try {
+        const errData = await res.json();
+        if (errData?.detail && typeof errData.detail === 'string') {
+          message = errData.detail;
+        }
+      } catch {
+        // ignore non-json error body
       }
-    } catch {
-      // ignore non-json error body
     }
     throw new Error(message);
   }

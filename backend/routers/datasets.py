@@ -1,12 +1,16 @@
+import logging
 import math
-from typing import Any, Dict, List, Optional
+import re
+from pathlib import Path
+from typing import Any, Dict, List, Literal, Optional
 
 import numpy as np
 import pandas as pd
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from backend.config import MAX_CSV_UPLOAD_BYTES
 from backend.core.analytics import (
     cluster_idling_hotspots,
     compute_route_detour_ratios,
@@ -34,37 +38,105 @@ from backend.core.preprocessing import (
     set_dataset_column_mapping,
     set_dataset_mode_override,
 )
+from backend.limiter import limiter
 
 
 router = APIRouter(prefix="/api/datasets", tags=["Datasets & Analytics"])
+logger = logging.getLogger("fleet_os.datasets")
+
+_ALLOWED_CSV_CONTENT_TYPES = {
+    "text/csv",
+    "application/csv",
+    "application/vnd.ms-excel",
+    "text/plain",
+    "application/octet-stream",
+    "",
+}
+
+
+def _validate_dataset_id_safe(dataset_id: str) -> str:
+    clean = (dataset_id or "").strip()
+    if not clean or len(clean) > 160 or ".." in clean or "/" in clean or "\\" in clean or "\x00" in clean:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid dataset identifier.")
+    return clean
 
 
 class SelectDatasetRequest(BaseModel):
-    dataset_id: str
+    dataset_id: str = Field(..., min_length=1, max_length=160)
 
 
 class ModeOverrideRequest(BaseModel):
-    mode: str
+    mode: Literal["auto", "telematics", "generic"]
 
 
 class MappingRequest(BaseModel):
-    col_map: Dict[str, Optional[str]]
+    col_map: Dict[str, Optional[str]] = Field(..., max_length=16)
 
 
 class CustomChartRequest(BaseModel):
-    chart_type: str = "Bar"
-    x_col: str
-    y_col: str = "Record Count"
-    agg_mode: str = "Sum"
-    color_col: str = "None"
-    cat1_col: Optional[str] = None
-    cat1_val: Optional[str] = None
-    cat2_col: Optional[str] = None
-    cat2_val: Optional[str] = None
+    chart_type: Literal["Bar", "Line", "Scatter", "Pie", "Box", "Histogram"] = "Bar"
+    x_col: str = Field(..., min_length=1, max_length=120)
+    y_col: str = Field("Record Count", min_length=1, max_length=120)
+    agg_mode: Literal["Sum", "Mean", "Median", "Max", "Count", "Raw Points"] = "Sum"
+    color_col: str = Field("None", min_length=1, max_length=120)
+    cat1_col: Optional[str] = Field(None, max_length=120)
+    cat1_val: Optional[str] = Field(None, max_length=120)
+    cat2_col: Optional[str] = Field(None, max_length=120)
+    cat2_val: Optional[str] = Field(None, max_length=120)
     num_min: Optional[float] = None
     num_max: Optional[float] = None
-    date_start: Optional[str] = None
-    date_end: Optional[str] = None
+    date_start: Optional[str] = Field(None, max_length=32)
+    date_end: Optional[str] = Field(None, max_length=32)
+
+
+class DatasetModeInfoOut(BaseModel):
+    mode: str
+    auto_mode: str
+    override: str
+    has_geo: bool
+    lat_col: Optional[str] = None
+    lon_col: Optional[str] = None
+    col_map: Dict[str, Optional[str]] = {}
+    reason: str
+
+
+class DatasetItemOut(BaseModel):
+    id: str
+    name: str
+    label: str
+    short_label: str
+    size_str: str
+    is_default: bool
+    deletable: bool
+    mode_info: DatasetModeInfoOut
+
+
+class DatasetCatalogResponse(BaseModel):
+    datasets: List[DatasetItemOut]
+    active_dataset_id: str
+    active_dataset: Optional[DatasetItemOut] = None
+
+
+class UploadDatasetResponse(DatasetCatalogResponse):
+    uploaded_mode: str
+    message: str
+
+
+class DeleteDatasetResponse(DatasetCatalogResponse):
+    message: str
+
+
+class SchemaPreviewResponse(BaseModel):
+    columns: List[str]
+    needs_mapper: bool
+    saved_map: Optional[Dict[str, Optional[str]]] = None
+    guessed_map: Dict[str, Optional[str]]
+    active_map: Dict[str, Optional[str]]
+
+
+class MappingOkResponse(BaseModel):
+    ok: bool
+    catalog: DatasetCatalogResponse
 
 
 def _clean_scalar(val: Any) -> Any:
@@ -152,38 +224,76 @@ def _resolve_active_telematics_or_guard() -> Dict[str, Any]:
                 "df": None,
             }
         return {"guarded": False, "entry": entry, "df": df}
-    except Exception as exc:
+    except Exception:
+        logger.exception("Failed loading telemetry dataset %s", entry.get("id"))
         return {
             "guarded": True,
             "entry": {
                 "id": entry["id"],
                 "name": entry["name"],
-                "reason": f"Could not load telemetry schema: {exc}",
+                "reason": "Could not parse telemetry schema for this CSV. Opened safeguard.",
             },
             "df": None,
         }
 
 
-@router.get("")
+@router.get("", response_model=DatasetCatalogResponse)
 def get_datasets_catalog():
     return _catalog_payload()
 
 
-@router.post("/select")
+@router.post("/select", response_model=DatasetCatalogResponse)
 def select_dataset(payload: SelectDatasetRequest):
-    set_active_dataset_id(payload.dataset_id)
+    ds_id = _validate_dataset_id_safe(payload.dataset_id)
+    valid_ids = {d["id"] for d in list_available_datasets()}
+    if ds_id not in valid_ids:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dataset not found.")
+    set_active_dataset_id(ds_id)
     return _catalog_payload()
 
 
-@router.post("/upload")
-async def upload_dataset(file: UploadFile = File(...)):
-    content = await file.read()
+@router.post("/upload", response_model=UploadDatasetResponse)
+@limiter.limit("10/minute")
+async def upload_dataset(request: Request, file: UploadFile = File(...)):
+    orig_name = Path(file.filename or "").name
+    if Path(orig_name).suffix.lower() != ".csv":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only .csv dataset files are accepted.",
+        )
+    content_type = (file.content_type or "").split(";")[0].strip().lower()
+    if content_type not in _ALLOWED_CSV_CONTENT_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Unsupported media type; please upload a valid CSV file.",
+        )
+
+    chunks = []
+    total_size = 0
+    while True:
+        chunk = await file.read(65536)
+        if not chunk:
+            break
+        total_size += len(chunk)
+        if total_size > MAX_CSV_UPLOAD_BYTES:
+            max_mb = MAX_CSV_UPLOAD_BYTES // (1024 * 1024)
+            raise HTTPException(
+                status_code=413,
+                detail=f"CSV file exceeds the {max_mb} MB upload limit.",
+            )
+        chunks.append(chunk)
+    content = b"".join(chunks)
+
     try:
-        saved = save_uploaded_dataset(file.filename or "uploaded.csv", content)
+        saved = save_uploaded_dataset(orig_name or "uploaded.csv", content)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid CSV: {exc}")
+    except Exception:
+        logger.exception("Unexpected error parsing uploaded CSV")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Could not parse the uploaded CSV file. Please check encoding and formatting.",
+        )
 
     cat = _catalog_payload()
     cat["uploaded_mode"] = saved["mode_info"]["mode"]
@@ -191,9 +301,10 @@ async def upload_dataset(file: UploadFile = File(...)):
     return cat
 
 
-@router.delete("/{dataset_id:path}")
+@router.delete("/{dataset_id:path}", response_model=DeleteDatasetResponse)
 def remove_dataset(dataset_id: str):
-    ok, msg, new_active = delete_dataset(dataset_id)
+    ds_id = _validate_dataset_id_safe(dataset_id)
+    ok, msg, new_active = delete_dataset(ds_id)
     if not ok:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
     cat = _catalog_payload()
@@ -202,24 +313,30 @@ def remove_dataset(dataset_id: str):
     return cat
 
 
-@router.post("/{dataset_id:path}/mode")
+@router.post("/{dataset_id:path}/mode", response_model=DatasetCatalogResponse)
 def update_dataset_mode(dataset_id: str, payload: ModeOverrideRequest):
-    if payload.mode not in ("auto", "telematics", "generic"):
-        raise HTTPException(status_code=400, detail="Mode must be auto, telematics, or generic.")
-    set_dataset_mode_override(dataset_id, payload.mode)
+    ds_id = _validate_dataset_id_safe(dataset_id)
+    valid_ids = {d["id"] for d in list_available_datasets()}
+    if ds_id not in valid_ids:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dataset not found.")
+    set_dataset_mode_override(ds_id, payload.mode)
     return _catalog_payload()
 
 
-@router.get("/schema-preview/{dataset_id:path}")
+@router.get("/schema-preview/{dataset_id:path}", response_model=SchemaPreviewResponse)
 def get_schema_preview(dataset_id: str):
+    ds_id = _validate_dataset_id_safe(dataset_id)
     datasets = {d["id"]: d for d in list_available_datasets()}
-    entry = datasets.get(dataset_id)
+    entry = datasets.get(ds_id)
     if not entry:
         raise HTTPException(status_code=404, detail="Dataset not found.")
-    preview = read_csv_flexible(entry["path"], nrows=5)
+    try:
+        preview = read_csv_flexible(entry["path"], nrows=5)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Unable to read CSV schema preview.")
     cols = [str(c) for c in preview.columns]
     reg = _load_registry()
-    saved_map = reg.get("mappings", {}).get(dataset_id)
+    saved_map = reg.get("mappings", {}).get(ds_id)
     guessed = guess_column_mapping(cols)
     return {
         "columns": cols,
@@ -230,12 +347,13 @@ def get_schema_preview(dataset_id: str):
     }
 
 
-@router.post("/{dataset_id:path}/mapping")
+@router.post("/{dataset_id:path}/mapping", response_model=MappingOkResponse)
 def update_dataset_mapping(dataset_id: str, payload: MappingRequest):
+    ds_id = _validate_dataset_id_safe(dataset_id)
     datasets = {d["id"]: d for d in list_available_datasets()}
-    if dataset_id not in datasets:
+    if ds_id not in datasets:
         raise HTTPException(status_code=404, detail="Dataset not found.")
-    set_dataset_column_mapping(dataset_id, payload.col_map)
+    set_dataset_column_mapping(ds_id, payload.col_map)
     return {"ok": True, "catalog": _catalog_payload()}
 
 
@@ -1035,8 +1153,9 @@ def explorer_download():
     mtime_ns = entry["path"].stat().st_mtime_ns if entry["path"].exists() else 0
     df = get_cached_generic_df(str(entry["path"]), mtime_ns)
     csv_bytes = df.to_csv(index=False).encode("utf-8")
+    safe_dl = re.sub(r"[^A-Za-z0-9._-]+", "_", f"export_{entry['name']}")
     return StreamingResponse(
         iter([csv_bytes]),
         media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="export_{entry["name"]}"'},
+        headers={"Content-Disposition": f'attachment; filename="{safe_dl}"'},
     )
