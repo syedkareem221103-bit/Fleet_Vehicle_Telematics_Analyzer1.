@@ -4,6 +4,7 @@ import { ChevronDown, KeyRound, LogOut, Search, UserPlus } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import PasswordInput from './PasswordInput';
+import ProfileEditor from './ProfileEditor';
 
 const INDIAN_STATES = [
   'Karnataka',
@@ -25,6 +26,7 @@ export default function TopNavbar() {
   const navRef = useRef(null);
 
   const [openMenu, setOpenMenu] = useState(null); // 'nav' | 'signin' | 'signup' | 'profile' | null
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [signinTab, setSigninTab] = useState('owner');
   const [signupTab, setSignupTab] = useState('driver');
 
@@ -305,6 +307,17 @@ export default function TopNavbar() {
                         onClick={() => navigate(user.role === 'owner' ? '/owner' : '/driver')}
                       >
                         🚀 Open Cockpit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ width: '100%', marginBottom: 6 }}
+                        onClick={() => {
+                          setOpenMenu(null);
+                          setProfileModalOpen(true);
+                        }}
+                      >
+                        ✏️ Edit Profile
                       </button>
                       <button
                         type="button"
@@ -679,6 +692,21 @@ export default function TopNavbar() {
                 <div style={{ color: '#94A3B8', fontSize: '0.84rem' }}>—</div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+      {profileModalOpen && user && (
+        <div
+          className="profile-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit user profile"
+          onClick={() => setProfileModalOpen(false)}
+        >
+          <div className="profile-modal-card" onClick={(e) => e.stopPropagation()}>
+            <ProfileEditor
+              onClose={() => setProfileModalOpen(false)}
+            />
           </div>
         </div>
       )}

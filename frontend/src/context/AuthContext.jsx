@@ -77,6 +77,17 @@ export function AuthProvider({ children }) {
     });
   };
 
+  const updateProfile = async (payload) => {
+    const data = await apiRequest('/api/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    if (data?.user) {
+      setUser(data.user);
+    }
+    return data?.user;
+  };
+
   const logout = () => {
     setStoredToken('');
     setUser(null);
@@ -84,7 +95,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, demoMode, refreshUser, login, loginDemo, signupOwner, signupDriver, logout }}
+      value={{ user, loading, demoMode, refreshUser, login, loginDemo, signupOwner, signupDriver, updateProfile, logout }}
     >
       {children}
     </AuthContext.Provider>

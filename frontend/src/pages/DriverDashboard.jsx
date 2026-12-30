@@ -6,6 +6,7 @@ import FleetMap from '../components/FleetMap';
 import Footer from '../components/Footer';
 import KpiDeck from '../components/KpiDeck';
 import MLRiskBadge from '../components/MLRiskBadge';
+import ProfileEditor from '../components/ProfileEditor';
 import VehicleDigitalTwin3D from '../components/VehicleDigitalTwin3D';
 
 export default function DriverDashboard() {
@@ -267,7 +268,7 @@ export default function DriverDashboard() {
             🎛️ PILOT DIAGNOSTICS &amp; ISSUE DOCK
           </div>
 
-          <div className="segmented-pills" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr 1fr' }}>
+          <div className="segmented-pills" style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
             <button type="button" className={`segmented-pill ${dockTab === 'diagnostics' ? 'active' : ''}`} onClick={() => setDockTab('diagnostics')}>
               Diagnostics
             </button>
@@ -276,6 +277,9 @@ export default function DriverDashboard() {
             </button>
             <button type="button" className={`segmented-pill ${dockTab === 'trips' ? 'active' : ''}`} onClick={() => setDockTab('trips')}>
               Trip Log
+            </button>
+            <button type="button" className={`segmented-pill ${dockTab === 'profile' ? 'active' : ''}`} onClick={() => setDockTab('profile')}>
+              Edit Profile
             </button>
           </div>
 
@@ -403,6 +407,10 @@ export default function DriverDashboard() {
                 <div>No trips logged under your driver profile yet.</div>
               )}
             </div>
+          )}
+
+          {dockTab === 'profile' && (
+            <ProfileEditor onSaved={() => loadDashboard()} />
           )}
         </div>
       </div>

@@ -434,6 +434,7 @@ def _seed_demo_data(conn: sqlite3.Connection) -> None:
     v3_id = _vid("KA-51-EF-9012")
     v4_id = _vid("MH-12-GH-3456")
     v5_id = _vid("TN-09-IJ-7890")
+    v6_id = _vid("TS-07-KL-2345")
     v7_id = _vid("KA-19-MN-6789")
     v10_id = _vid("MH-04-ST-5566")
 
@@ -542,6 +543,40 @@ def _seed_demo_data(conn: sqlite3.Connection) -> None:
             v7_id,
             "KA-19-MN-6789",
         ),
+        (
+            "vikram_sharma",
+            "vikram@fleetos.in",
+            hash_password("driver123"),
+            "driver",
+            "+91-98490-77112",
+            "India",
+            "Telangana",
+            "TS07-20200064210",
+            "HMV",
+            "2030-06-30",
+            8,
+            95.4,
+            "approved",
+            v6_id,
+            "TS-07-KL-2345",
+        ),
+        (
+            "deepak_patel",
+            "deepak@fleetos.in",
+            hash_password("driver123"),
+            "driver",
+            "+91-98250-33445",
+            "India",
+            "Karnataka",
+            "KA51-20210099112",
+            "HMV",
+            "2029-05-15",
+            5,
+            87.2,
+            "approved",
+            v3_id,
+            "KA-51-EF-9012",
+        ),
     ]
 
     conn.executemany(
@@ -562,9 +597,11 @@ def _seed_demo_data(conn: sqlite3.Connection) -> None:
     d3_id = _uid("rohan_deshmukh")
     d4_id = _uid("karthik_iyer")
     d5_id = _uid("farhan_ali")
+    d6_id = _uid("vikram_sharma")
+    d7_id = _uid("deepak_patel")
 
     existing_trips = conn.execute("SELECT COUNT(*) FROM trips").fetchone()[0]
-    if existing_trips < 6:
+    if existing_trips < 8:
         trips_seed = [
             (
                 d1_id,
@@ -661,6 +698,38 @@ def _seed_demo_data(conn: sqlite3.Connection) -> None:
                 181.4,
                 "Completed",
                 "Long-haul interstate logistics run completed.",
+            ),
+            (
+                d6_id,
+                v6_id,
+                "Hyderabad",
+                17.3850,
+                78.4867,
+                "Nagpur",
+                21.1458,
+                79.0882,
+                501.0,
+                125.25,
+                0.0,
+                0.0,
+                "Assigned",
+                "Dispatched tanker load cleared for NH-44 express run.",
+            ),
+            (
+                d7_id,
+                v3_id,
+                "Mysuru",
+                12.2958,
+                76.6394,
+                "Mangaluru",
+                12.9141,
+                74.8560,
+                255.0,
+                63.75,
+                0.0,
+                0.0,
+                "Assigned",
+                "Cold-chain dairy consignment — hold until rear tire PSI fault is cleared.",
             ),
         ]
         # Only insert missing rows if partially seeded
@@ -899,6 +968,128 @@ def create_owner_signup(
         new_id = cur.lastrowid
         row = conn.execute("SELECT * FROM users WHERE id = ?", (new_id,)).fetchone()
     return _strip_password(row) or {}
+
+
+def update_user_profile(
+    user_id: int,
+    username: str,
+    email: str,
+    phone: str,
+    country: str,
+    state: str,
+    fleet_name: Optional[str] = None,
+    license_no: Optional[str] = None,
+    license_type: Optional[str] = None,
+    license_expiry: Optional[str] = None,
+    experience_years: Optional[int] = None,
+    requested_vehicle_no: Optional[str] = None,
+    current_password: Optional[str] = None,
+    new_password: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Update editable profile details (and optionally password) for an authenticated owner or driver."""
+    init_db()
+    clean_uname = username.strip()
+    clean_email = email.strip()
+    clean_phone = phone.strip()
+    clean_country = country.strip()
+    clean_state = state.strip()
+
+    with get_connection() as conn:
+        current = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not current:
+            raise ValueError("Account not found.")
+
+        dup = conn.execute(
+            "SELECT id FROM users WHERE id != ? AND (lower(username) = lower(?) OR lower(email) = lower(?))",
+            (user_id, clean_uname, clean_email),
+        ).fetchone()
+        if dup:
+            raise ValueError("That username or email is already in use by another account.")
+
+        pw_hash = current["password_hash"]
+        if new_password:
+            if not current_password or not verify_password(current_password, pw_hash):
+                raise ValueError("Current password is incorrect.")
+            pw_hash = hash_password(new_password)
+
+        if current["role"] == "owner":
+            new_fleet = (
+                fleet_name.strip()
+                if fleet_name is not None
+                else (current["requested_vehicle_no"] or "")
+            )
+            conn.execute(
+                """
+                UPDATE users
+                SET username = ?, email = ?, phone = ?, country = ?, state = ?,
+                    requested_vehicle_no = ?, password_hash = ?
+                WHERE id = ? AND role = 'owner'
+                """,
+                (
+                    clean_uname,
+                    clean_email,
+                    clean_phone,
+                    clean_country,
+                    clean_state,
+                    new_fleet,
+                    pw_hash,
+                    user_id,
+                ),
+            )
+        else:
+            if license_no is not None and len(license_no.strip()) < 3:
+                raise ValueError("License number must be at least 3 characters.")
+            new_lic_no = (
+                license_no.strip().upper()
+                if license_no is not None
+                else (current["license_no"] or "")
+            )
+            new_lic_type = (
+                license_type
+                if license_type in ("HMV", "LMV")
+                else (current["license_type"] or "HMV")
+            )
+            new_lic_exp = (
+                license_expiry.strip()
+                if license_expiry is not None
+                else (current["license_expiry"] or "")
+            )
+            new_exp_yrs = (
+                int(experience_years)
+                if experience_years is not None
+                else int(current["experience_years"] or 0)
+            )
+            new_req_veh = (
+                requested_vehicle_no.strip().upper()
+                if requested_vehicle_no is not None
+                else (current["requested_vehicle_no"] or "")
+            )
+            conn.execute(
+                """
+                UPDATE users
+                SET username = ?, email = ?, phone = ?, country = ?, state = ?,
+                    license_no = ?, license_type = ?, license_expiry = ?,
+                    experience_years = ?, requested_vehicle_no = ?, password_hash = ?
+                WHERE id = ? AND role = 'driver'
+                """,
+                (
+                    clean_uname,
+                    clean_email,
+                    clean_phone,
+                    clean_country,
+                    clean_state,
+                    new_lic_no,
+                    new_lic_type,
+                    new_lic_exp,
+                    new_exp_yrs,
+                    new_req_veh,
+                    pw_hash,
+                    user_id,
+                ),
+            )
+
+        updated = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    return _strip_password(updated) or {}
 
 
 def list_drivers() -> List[Dict[str, Any]]:

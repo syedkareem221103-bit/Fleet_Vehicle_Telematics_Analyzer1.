@@ -5,13 +5,14 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
 
-from backend.auth_utils import create_access_token, get_optional_user, safe_user_dict
+from backend.auth_utils import create_access_token, get_current_user, get_optional_user, safe_user_dict
 from backend.config import DEMO_MODE, IS_PRODUCTION
 from backend.core.db_manager import (
     authenticate_user,
     create_driver_signup,
     create_owner_signup,
     get_demo_user,
+    update_user_profile,
 )
 from backend.limiter import limiter
 
@@ -96,6 +97,59 @@ class DriverSignupRequest(BaseModel):
         except ValueError as exc:
             raise ValueError("License expiry must use YYYY-MM-DD format.") from exc
         return clean
+
+
+class ProfileUpdateRequest(BaseModel):
+    username: str = Field(..., min_length=2, max_length=50)
+    email: str = Field(..., min_length=5, max_length=120)
+    phone: str = Field(..., min_length=4, max_length=25)
+    country: str = Field("India", min_length=2, max_length=60)
+    state: str = Field("Karnataka", min_length=2, max_length=60)
+    fleet_name: Optional[str] = Field(None, max_length=80)
+    license_no: Optional[str] = Field(None, max_length=40)
+    license_type: Optional[Literal["HMV", "LMV"]] = None
+    license_expiry: Optional[str] = Field(None, max_length=20)
+    experience_years: Optional[int] = Field(None, ge=0, le=60)
+    requested_vehicle_no: Optional[str] = Field(None, max_length=40)
+    current_password: Optional[str] = Field(None, max_length=128)
+    new_password: Optional[str] = Field(None, max_length=128)
+
+    @field_validator("username")
+    @classmethod
+    def check_username(cls, v: str) -> str:
+        clean = v.strip()
+        if not _USERNAME_RE.match(clean):
+            raise ValueError("Username may only contain letters, digits, '.', '_', or '-' (2-50 chars).")
+        return clean
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, v: str) -> str:
+        clean = v.strip()
+        if not _EMAIL_RE.match(clean):
+            raise ValueError("Please enter a valid email address.")
+        return clean
+
+    @field_validator("license_expiry")
+    @classmethod
+    def check_optional_expiry(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or v.strip() == "":
+            return None
+        clean = v.strip()
+        try:
+            datetime.strptime(clean, "%Y-%m-%d")
+        except ValueError as exc:
+            raise ValueError("License expiry must use YYYY-MM-DD format.") from exc
+        return clean
+
+    @field_validator("new_password")
+    @classmethod
+    def check_optional_new_password(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or v == "":
+            return None
+        if len(v) < 6:
+            raise ValueError("New password must be at least 6 characters long.")
+        return v
 
 
 class SafeUserResponse(BaseModel):
@@ -217,3 +271,32 @@ def signup_driver(request: Request, payload: DriverSignupRequest):
 @router.get("/me", response_model=MeResponse)
 def get_me(user=Depends(get_optional_user)):
     return {"user": user}
+
+
+@router.put("/profile", response_model=SignupResponse)
+@limiter.limit("15/minute")
+def update_my_profile(
+    request: Request,
+    payload: ProfileUpdateRequest,
+    user=Depends(get_current_user),
+):
+    try:
+        updated = update_user_profile(
+            user_id=int(user["id"]),
+            username=payload.username,
+            email=payload.email,
+            phone=payload.phone,
+            country=payload.country,
+            state=payload.state,
+            fleet_name=payload.fleet_name,
+            license_no=payload.license_no,
+            license_type=payload.license_type,
+            license_expiry=payload.license_expiry,
+            experience_years=payload.experience_years,
+            requested_vehicle_no=payload.requested_vehicle_no,
+            current_password=payload.current_password,
+            new_password=payload.new_password,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return {"user": safe_user_dict(updated)}

@@ -6,6 +6,7 @@ import FleetMap from '../components/FleetMap';
 import Footer from '../components/Footer';
 import KpiDeck from '../components/KpiDeck';
 import MLRiskBadge from '../components/MLRiskBadge';
+import ProfileEditor from '../components/ProfileEditor';
 import VehicleDigitalTwin3D from '../components/VehicleDigitalTwin3D';
 
 const VEHICLE_TYPES = [
@@ -513,7 +514,7 @@ export default function OwnerDashboard() {
             🎛️ INTERACTIVE CONTROL DOCK
           </div>
 
-          <div className="segmented-pills" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr 1fr' }}>
+          <div className="segmented-pills" style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
             <button type="button" className={`segmented-pill ${dockTab === 'twin' ? 'active' : ''}`} onClick={() => setDockTab('twin')}>
               3D Digital Twin
             </button>
@@ -522,6 +523,9 @@ export default function OwnerDashboard() {
             </button>
             <button type="button" className={`segmented-pill ${dockTab === 'drivers' ? 'active' : ''}`} onClick={() => setDockTab('drivers')}>
               Driver Approvals
+            </button>
+            <button type="button" className={`segmented-pill ${dockTab === 'profile' ? 'active' : ''}`} onClick={() => setDockTab('profile')}>
+              My Profile
             </button>
           </div>
 
@@ -924,6 +928,10 @@ export default function OwnerDashboard() {
                 );
               })}
             </div>
+          )}
+
+          {dockTab === 'profile' && (
+            <ProfileEditor onSaved={() => loadDashboard()} />
           )}
         </div>
       </div>
