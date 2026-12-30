@@ -35,6 +35,12 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     refreshUser();
+    const onUnauthorized = () => {
+      setUser(null);
+      setLoading(false);
+    };
+    window.addEventListener('fleetos:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('fleetos:unauthorized', onUnauthorized);
   }, [refreshUser]);
 
   const login = async (identifier, password, expectedRole = null) => {

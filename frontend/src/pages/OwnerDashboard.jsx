@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import FleetMap from '../components/FleetMap';
@@ -100,7 +100,6 @@ function TripProgressBar({ trip }) {
 
 export default function OwnerDashboard() {
   const { user, loading: authLoading } = useAuth();
-  const navigate = useNavigate();
 
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -268,23 +267,11 @@ export default function OwnerDashboard() {
   }
 
   if (!user) {
-    return (
-      <div className="glass-section" style={{ borderColor: '#E11D48' }}>
-        <h3>🔒 Authentication Required</h3>
-        <p>Use <strong>🔑 Sign In → Owner Login</strong> in the top navbar to access Owner Command Center.</p>
-        <button type="button" className="btn btn-primary" onClick={() => navigate('/')}>Go to Command Portal</button>
-      </div>
-    );
+    return <Navigate to="/" replace />;
   }
 
   if (user.role !== 'owner') {
-    return (
-      <div className="glass-section" style={{ borderColor: '#D97706' }}>
-        <h3>⛔ Access Restricted: Owner Clearance Required</h3>
-        <p>You are signed in as <strong>{user.username}</strong> (<code>{user.role}</code>).</p>
-        <button type="button" className="btn btn-primary" onClick={() => navigate('/driver')}>Return to Driver Cockpit</button>
-      </div>
-    );
+    return <Navigate to="/driver" replace />;
   }
 
   if (!data) {

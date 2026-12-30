@@ -30,6 +30,7 @@ export async function apiRequest(path, options = {}) {
   if (!res.ok) {
     if (res.status === 401 && token) {
       setStoredToken('');
+      window.dispatchEvent(new Event('fleetos:unauthorized'));
     }
     let message = res.status >= 500
       ? 'Server error. Please try again shortly.'
